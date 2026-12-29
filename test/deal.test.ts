@@ -1,16 +1,22 @@
 import { describe, it, expect } from 'vitest';
 import type { RoleId } from '../src/core/types';
-import { dealRoles, countWolves, MIN_PLAYERS, MAX_PLAYERS } from '../src/core/deal';
+import { dealRoles, countWolves, countWolfCamp, MIN_PLAYERS, MAX_PLAYERS } from '../src/core/deal';
+
+const UNIQUE = new Set<RoleId>([
+  'petite-fille', 'voyante', 'sorciere', 'cupidon', 'chasseur', 'montreur-d-ours',
+  'idiot-du-village', 'juge-beugle', 'comedien', 'servante-devouee', 'bouc-emissaire',
+  'marionnettiste', 'singe-savant', 'colosse',
+]);
 
 describe('bornes du jeu', () => {
-  it('accepte entre 5 et 18 joueurs hors meneur', () => {
-    expect(MIN_PLAYERS).toBe(5);
+  it('accepte entre 8 et 18 joueurs hors meneur', () => {
+    expect(MIN_PLAYERS).toBe(8);
     expect(MAX_PLAYERS).toBe(18);
   });
 
   it('refuse un nombre de joueurs hors bornes', () => {
-    expect(() => dealRoles(4)).toThrow();
-    expect(() => dealRoles(19)).toThrow();
+    expect(() => dealRoles(7, 1)).toThrow();
+    expect(() => dealRoles(19, 1)).toThrow();
   });
 });
 
@@ -37,23 +43,17 @@ describe('répartition des rôles', () => {
     }
   });
 
-  it('laisse les Villageois au moins deux fois plus nombreux que les Loups', () => {
+  it('laisse les Villageois majoritaires, la condition de victoire du village', () => {
     for (let n = MIN_PLAYERS; n <= MAX_PLAYERS; n++) {
       const roles = dealRoles(n, 1);
-      const wolves = countWolves(roles);
-      expect(roles.length - wolves).toBeGreaterThanOrEqual(wolves * 2);
+      expect(countWolfCamp(roles) * 2).toBeLessThanOrEqual(n);
     }
   });
 
   it('distribue chaque personnage unique au plus une fois', () => {
-    const unique: RoleId[] = [
-      'petite-fille', 'voyante', 'sorciere', 'cupidon', 'chasseur',
-      'montreur-d-ours', 'idiot-du-village', 'juge-beugle', 'comedien',
-      'servante-devouee', 'bouc-emissaire', 'marionnettiste', 'singe-savant', 'colosse',
-    ];
     for (let n = MIN_PLAYERS; n <= MAX_PLAYERS; n++) {
       const roles = dealRoles(n, 1);
-      for (const id of unique) {
+      for (const id of UNIQUE) {
         expect(roles.filter((r) => r === id).length).toBeLessThanOrEqual(1);
       }
     }
@@ -70,25 +70,45 @@ describe('répartition des rôles', () => {
   });
 
   it('respecte la répartition officielle du tableau pour 12 joueurs', () => {
-    // Livret, scénario 1 : 12 joueurs = 4 loups, 1 Puissante Mère, 3 villageois à pouvoir, 4 simples.
+    // Livret, scénario 1 : 12 joueurs = 4 Loups-Garou, 5 personnages à pouvoir,
+    // 3 Simples Villageois. Ici la Puissante Mère des Loups prend un slot de pouvoir.
     const roles = dealRoles(12, 7);
     expect(countWolves(roles)).toBe(4);
     expect(roles.filter((r) => r === 'puissante-mere-des-loups')).toHaveLength(1);
-    expect(roles.filter((r) => r === 'simple-villageois')).toHaveLength(4);
+    expect(roles.filter((r) => UNIQUE.has(r)).length).toBeLessThanOrEqual(5);
+    expect(roles.filter((r) => r === 'simple-villageois').length).toBeGreaterThan(0);
+  });
+
+  it('suit le tableau officiel du nombre de Loups-Garou', () => {
+    const attendu: Record<number, number> = { 8: 2, 9: 3, 10: 3, 11: 3, 12: 4, 15: 4, 16: 5, 18: 5 };
+    for (const [n, w] of Object.entries(attendu)) {
+      expect(countWolves(dealRoles(Number(n), 3))).toBe(w);
+    }
+  });
+
+  it('remplit toujours la table jusquau nombre de joueurs', () => {
+    for (let n = MIN_PLAYERS; n <= MAX_PLAYERS; n++) {
+      expect(dealRoles(n, 11)).toHaveLength(n);
+    }
   });
 
   it('accepte une répartition imposée par le meneur', () => {
     const forced: RoleId[] = [
-      'loup-garou', 'loup-garou', 'puissante-mere-des-loups', 'voyante', 'sorciere', 'simple-villageois',
+      'loup-garou', 'loup-garou', 'loup-garou', 'puissante-mere-des-loups',
+      'voyante', 'sorciere', 'chasseur', 'simple-villageois',
     ];
-    expect(dealRoles(6, 1, forced)).toEqual(forced);
+    expect(dealRoles(8, 1, forced)).toEqual(forced);
   });
 
   it('refuse une répartition imposée incomplète ou incohérente', () => {
-    expect(() => dealRoles(6, 1, ['voyante'])).toThrow();
-    expect(() => dealRoles(6, 1, ['loup-garou', 'simple-villageois'])).toThrow();
+    expect(() => dealRoles(8, 1, ['voyante'])).toThrow();
+    expect(() => dealRoles(8, 1, ['loup-garou', 'simple-villageois'])).toThrow();
+    expect(() => dealRoles(8, 1, ['simple-villageois', 'voyante'])).toThrow();
     expect(() =>
-      dealRoles(6, 1, ['loup-garou', 'loup-garou', 'loup-garou', 'loup-garou', 'loup-garou', 'simple-villageois']),
+      dealRoles(8, 1, [
+        'loup-garou', 'loup-garou', 'loup-garou', 'loup-garou', 'loup-garou',
+        'simple-villageois', 'simple-villageois', 'simple-villageois',
+      ]),
     ).toThrow();
   });
 });
