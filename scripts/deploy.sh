@@ -30,15 +30,16 @@ cp -r dist/. "$TMP"/
 touch "$TMP/.nojekyll"
 
 git -C "$TMP" add -A
+# Pas de sortie anticipée : la branche locale peut être en avance sur le
+# distant même sans nouveau commit (publication précédente non poussée).
 if git -C "$TMP" diff --cached --quiet; then
-  echo "Rien à publier, gh-pages est déjà à jour."
-  exit 0
+  echo "Aucun changement de contenu, on pousse quand même l'état local."
+else
+  git -C "$TMP" \
+    -c user.name="${GIT_AUTHOR_NAME:-Blackbol}" \
+    -c user.email="${GIT_AUTHOR_EMAIL:-Alexlimongi30@gmail.com}" \
+    commit -q -m "build: publication du site"
 fi
-
-git -C "$TMP" \
-  -c user.name="${GIT_AUTHOR_NAME:-Blackbol}" \
-  -c user.email="${GIT_AUTHOR_EMAIL:-Alexlimongi30@gmail.com}" \
-  commit -q -m "build: publication du site"
 
 git -c credential.helper= \
   -c "credential.helper=!/bin/sh -c \"echo username=x-access-token; echo password=\$GH_TOKEN\"" \
