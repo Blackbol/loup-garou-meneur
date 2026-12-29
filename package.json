@@ -1,0 +1,21 @@
+{
+  "name": "loup-garou-meneur",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Meneur virtuel pour les Loups-Garous de Thiercelieux",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "icons": "node scripts/gen-icons.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7",
+    "vitest": "^2.1.8",
+    "vite-plugin-pwa": "^0.21.1"
+  }
+}

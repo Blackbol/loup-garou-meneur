@@ -1,0 +1,103 @@
+# Meneur Loup-Garou — plan d'implémentation
+
+Date : 2026-12-29
+Dépôt : github.com/Blackbol/loup-garou-meneur
+Hébergement : GitHub Pages (statique)
+
+## Objectif
+
+Une application web (PWA) qui tient le rôle du **meneur** aux Loups-Garous de
+Thiercelieux. Un seul téléphone circule de joueur en joueur. Chaque joueur saisit
+son nom, découvre son rôle en privé, puis le téléphone repasse au meneur. La
+nuit et le jour s'enchaînent dans l'ordre officiel du meneur, avec une
+prononciation à voix haute de chaque annonce.
+
+## Source de règles
+
+Règles officielles de l'**Édition Spéciale 25 ans** (© 2026 asmodee), PDF
+`LGSE05ENFR_RULES_FR`, 20 pages. C'est la version officielle la plus récente et
+celle qui contient 25 blasons :
+
+- 5 Loups-Garous
+- 1 Puissante Mère des Loups
+- 8 Simples Villageois
+- Petite Fille, Voyante, Sorcière, Cupidon, Chasseur, Montreur d'Ours,
+  Idiot du Village, Juge Bègue, Comédien, Servante Dévouée, Bouc Émissaire,
+  Marionnettiste, Singe Savant, Colosse
+
+Soit 16 types de personnages distincts. Le catalogue de rôles est une donnée
+plate (`src/core/roles.ts`) : ajouter une extension revient à ajouter des entrées.
+
+## Choix techniques
+
+| Sujet | Choix | Pourquoi |
+| --- | --- | --- |
+| Runtime | aucun, TypeScript seul | une seule page, pas de liste de données, zéro dépendance d'exécution |
+| Build | Vite | bundler rapide, sortie statique, écosystème PWA |
+| Tests | Vitest | même configuration que Vite, tests sur la logique pure |
+| PWA | `vite-plugin-pwa` | manifest + service worker générés au build |
+| Voix | Web Speech API (`speechSynthesis`) | natif, gratuit, fonctionne hors ligne sur la plupart des navigateurs mobiles |
+| État | `localStorage` | la partie survit au rechargement ; aucune donnée ne quitte le téléphone |
+| Logique | fonctions pures, reducer | testable sans DOM |
+
+Pas de backend : c'est ce qui garantit que les rôles ne peuvent pas fuiter. Tout
+reste sur le téléphone. C'est aussi ce qui rend l'hébergement gratuit et
+l'installation simple.
+
+## Architecture
+
+```
+src/core/
+  types.ts      types partagés
+  roles.ts      catalogue des 16 rôles + timing de réveil + ordre officiel
+  rng.ts        mélange seedé (reproductibilité des tests)
+  deal.ts       répartition officielle selon le nombre de joueurs
+  engine.ts     machine à états : étapes de nuit, phase de jour, victoire
+  narration.ts  textes d'annonce français, calqués sur le livret
+src/speech.ts   wrapper Web Speech
+src/storage.ts  persistance localStorage
+src/ui/         écrans, handoff, synthesis voix
+```
+
+`engine.ts` ne touche jamais au DOM. `ui/` ne contient aucune règle.
+
+## Flux de l'application
+
+1. **Accueil** — nombre de joueurs, mode automatique ou manuel.
+2. **Noms** — chaque joueur prend le téléphone, saisit son nom, rend le téléphone.
+3. **Distribution** — tirage officiel ou assignment manuel du meneur.
+4. **Révélation privée** — écran noir, « passez le téléphone à X », puis
+   révélation du rôle, puis masquage.
+5. **Nuit** — séquence officielle : Cupidon, Colosse, Montreur d'Ours, Juge Bègue
+   (première nuit), puis Comédien, Singe Savant, Voyante, Loups-Garous,
+   Puissante Mère des Loups (2 premières nuits), Sorcière, riposte du Colosse.
+6. **Jour** — réveil, victimes, grognement de l'ours, débat, vote,Servante
+   Dévouée, Juge Bègue, Bouc Émissaire, Chasseur.
+7. **Victoire** — camp gagnant, révélation de tous les rôles.
+
+Chaque étape privée est précédée d'un écran de handoff qui masque l'écran. C'est
+ce qui rend les rôles invisibles aux autres joueurs sur un appareil partagé.
+
+## Victoire
+
+- Les Villageois gagnent quand plus aucun Loup-Garou n'est en jeu.
+- Les Loups-Garous gagnent quand plus aucun Villageois n'est en jeu.
+- Cas amoureux : si l'un des amoureux est Loup et l'autre Villageois, ils
+  gagnent seuls s'ils sont les deux derniers survivants.
+
+## Étapes de livraison
+
+1. Squelette Vite + TypeScript + Vitest + PWA, CI GitHub Pages.
+2. `roles.ts` et `deal.ts` (TDD).
+3. `engine.ts` : séquence nocturne officielle (TDD).
+4. `engine.ts` : phase de jour et victoire (TDD).
+5. `narration.ts` + synthèse vocale.
+6. UI : accueil, noms, distribution, handoff, nuit, jour, fin.
+7. Icônes, manifest, offline, vérification navigateur.
+8. README et justification technique.
+
+## Vérification
+
+`npm test` (Vitest), `npm run build`, puis ouverture de la page sur un viewport
+mobile via les outils d'aperçu. Les affirmations de terminaison sont appuyées sur
+la sortie de ces commandes, pas sur une intuition.
