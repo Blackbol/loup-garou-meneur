@@ -1,0 +1,330 @@
+import type { Camp, Game, Player, RoleId } from './types';
+import { ROLE_BY_ID, hasPower, isWolf } from './roles';
+import { dealRoles } from './deal';
+
+export type NightStep =
+  | 'cupidon'
+  | 'colosse'
+  | 'montreur-d-ours'
+  | 'juge-beugle'
+  | 'comedien'
+  | 'singe-savant'
+  | 'voyante'
+  | 'loups-garous'
+  | 'mere-des-loups'
+  | 'sorciere';
+
+function blankNight(number: number) {
+  return {
+    number,
+    completed: [] as string[],
+    wolfTarget: null as string | null,
+    healUsed: false,
+    poisonUsed: false,
+    poisoned: null as string | null,
+    healed: false,
+    motherTarget: null as string | null,
+    colosseRetaliation: false,
+    colosseKill: null as string | null,
+    monkeyUsed: false,
+    comedianBlasons: [] as RoleId[],
+    comedianActive: null as RoleId | null,
+  };
+}
+
+function blankDay() {
+  return {
+    nightVictims: [] as string[],
+    bearGrowled: false,
+    voteDone: false,
+    votedOut: null as string | null,
+    tie: false,
+    secondVote: false,
+    servantTookRole: false,
+  };
+}
+
+/** Crée une partie : distribution des blasons, un blason par joueur. */
+export function createGame(names: string[], seed: number, forced?: RoleId[]): Game {
+  if (names.length === 0) throw new Error('Il faut au moins un joueur.');
+  const roles = dealRoles(names.length, seed, forced);
+  const players: Player[] = names.map((name, i) => ({
+    id: `p${i}`,
+    name,
+    role: roles[i]!,
+    effectiveRole: roles[i]!,
+    alive: true,
+    revealed: false,
+    idiotSpared: false,
+    puppetLost: false,
+    loverOf: null,
+    votedFor: null,
+    cannotVote: false,
+  }));
+
+  return {
+    phase: 'reveal',
+    players,
+    night: blankNight(1),
+    day: blankDay(),
+    nightDone: false,
+    winner: null,
+    usedPowers: [],
+    log: [],
+  };
+}
+
+function byName(game: Game, name: string): Player {
+  const p = game.players.find((x) => x.name === name);
+  if (!p) throw new Error(`Joueur inconnu : ${name}`);
+  return p;
+}
+
+function withPlayer(game: Game, name: string, patch: Partial<Player>): Game {
+  return {
+    ...game,
+    players: game.players.map((p) => (p.name === name ? { ...p, ...patch } : p)),
+  };
+}
+
+/** Le rôle réellement en jeu, Puissante Mère et Comédien compris. */
+export function activeRole(player: Player): RoleId {
+  return player.effectiveRole;
+}
+
+function hasRole(game: Game, id: RoleId): boolean {
+  return game.players.some((p) => p.role === id);
+}
+
+/**
+ * Étapes de la nuit, dans l'ordre du livret officiel :
+ * préparation de la première nuit, puis Comédien, Singe Savant, Voyante,
+ * Loups-Garous, Puissante Mère des Loups (deux premières nuits), Sorcière.
+ */
+export function nightSteps(game: Game): NightStep[] {
+  const steps: NightStep[] = [];
+  const first = game.night.number === 1;
+
+  if (first && hasRole(game, 'cupidon')) steps.push('cupidon');
+  if (first && hasRole(game, 'colosse')) steps.push('colosse');
+  if (first && hasRole(game, 'montreur-d-ours')) steps.push('montreur-d-ours');
+  if (first && hasRole(game, 'juge-beugle')) steps.push('juge-beugle');
+
+  if (hasRole(game, 'comedien')) steps.push('comedien');
+  if (hasRole(game, 'singe-savant') && !game.usedPowers.includes('singe-savant')) {
+    steps.push('singe-savant');
+  }
+  if (hasRole(game, 'voyante')) steps.push('voyante');
+  steps.push('loups-garous');
+  if (hasRole(game, 'puissante-mere-des-loups') && game.night.number <= 2) steps.push('mere-des-loups');
+  if (hasRole(game, 'sorciere')) steps.push('sorciere');
+
+  return steps;
+}
+
+export function setWolfTarget(game: Game, name: string): Game {
+  byName(game, name);
+  return { ...game, night: { ...game.night, wolfTarget: name } };
+}
+
+export function setComedianChoice(game: Game, roleId: RoleId): Game {
+  return { ...game, night: { ...game.night, comedianActive: roleId } };
+}
+
+export function setMonkeyUsed(game: Game): Game {
+  return { ...game, usedPowers: [...game.usedPowers, 'singe-savant'] };
+}
+
+export function motherTarget(game: Game, name: string): Game {
+  const target = byName(game, name);
+  // Seul un Villageois doté d'un pouvoir perd son pouvoir.
+  if (target.role !== 'puissante-mere-des-loups' && hasPower(target.role)) {
+    return withPlayer(game, name, { effectiveRole: 'simple-villageois' });
+  }
+  return { ...game, night: { ...game.night, motherTarget: name } };
+}
+
+export function witchHeal(game: Game): Game {
+  return { ...game, night: { ...game.night, healUsed: true, healed: true } };
+}
+
+export function witchPoison(game: Game, name: string): Game {
+  byName(game, name);
+  return { ...game, night: { ...game.night, poisonUsed: true, poisoned: name } };
+}
+
+export function colosseRetaliate(game: Game, name: string): Game {
+  byName(game, name);
+  return { ...game, night: { ...game.night, colosseRetaliation: true, colosseKill: name } };
+}
+
+/** Le Chasseur sort son fusil quand il est éliminé. */
+export function chasseurShot(game: Game, name: string): Game {
+  byName(game, name);
+  return killPlayer(game, name);
+}
+
+export function killPlayer(game: Game, name: string): Game {
+  const p = byName(game, name);
+  if (!p.alive) return game;
+
+  // Marionnettiste : la marionnette prend le coup, il reste en jeu choqué.
+  if (p.role === 'marionnettiste' && !p.puppetLost) {
+    return withPlayer(game, name, { puppetLost: true, cannotVote: true });
+  }
+
+  return withPlayer(game, name, { alive: false });
+}
+
+/** Élimine un joueur, en respectant la grâce de l'Idiot du Village. */
+export function eliminateVoted(game: Game, name: string): Game {
+  const p = byName(game, name);
+  if (p.role === 'idiot-du-village' && !p.idiotSpared) {
+    return withPlayer(game, name, { idiotSpared: true, cannotVote: true });
+  }
+  return killPlayer(game, name);
+}
+
+/** Passe de la journée à la nuit suivante, avec un état nocturne vierge. */
+export function startNextNight(game: Game): Game {
+  const number = game.night.number + 1;
+  return {
+    ...game,
+    phase: 'nuit',
+    nightDone: false,
+    night: blankNight(number),
+    day: blankDay(),
+    players: game.players.map((p) => ({ ...p, votedFor: null })),
+  };
+}
+
+/** Le Montreur d'Ours grogne-t-il ? Au moins un voisin en jeu est Loup-Garou. */
+function bearGrowls(game: Game): boolean {
+  const bear = game.players.find((p) => p.role === 'montreur-d-ours' && p.alive);
+  if (!bear) return false;
+  const alive = game.players.filter((p) => p.alive);
+  const idx = alive.findIndex((p) => p.name === bear.name);
+  const left = alive[idx - 1];
+  const right = alive[idx + 1];
+  return Boolean((left && isWolf(left.effectiveRole)) || (right && isWolf(right.effectiveRole)));
+}
+
+/**
+ * Clôture la nuit : victimes, riposte du Colosse, grognement de l'ours.
+ * Passe au jour suivant.
+ */
+export function resolveNight(game: Game): Game {
+  const night = game.night;
+
+  // Le Colosse est-il dévoré cette nuit ? Il riposte avant de tomber.
+  const colosse = game.players.find(
+    (p) => p.role === 'colosse' && p.alive && night.wolfTarget === p.name,
+  );
+  const colosseKill = colosse && night.colosseKill ? night.colosseKill : null;
+
+  const victims: string[] = [];
+  if (night.wolfTarget && !night.healed) victims.push(night.wolfTarget);
+  if (night.poisoned) victims.push(night.poisoned);
+
+  let state = game;
+  for (const v of victims) state = killPlayer(state, v);
+  if (colosseKill) state = killPlayer(state, colosseKill);
+
+  return {
+    ...state,
+    phase: 'jour',
+    nightDone: true,
+    night: { ...night, completed: nightSteps(game) },
+    day: { ...blankDay(), nightVictims: victims, bearGrowled: bearGrowls(state) },
+  };
+}
+
+/** Comptage des voix, ex æquo compris. Les joueurs privés de vote ne votent pas. */
+export function tallyVotes(game: Game, votes: Record<string, string>): {
+  winner: string | null;
+  tie: boolean;
+  counts: Record<string, number>;
+} {
+  const counts: Record<string, number> = {};
+  for (const [voter, target] of Object.entries(votes)) {
+    const voterPlayer = game.players.find((p) => p.name === voter);
+    if (!voterPlayer || !voterPlayer.alive || voterPlayer.cannotVote) continue;
+    if (target === voter) continue;
+    counts[target] = (counts[target] ?? 0) + 1;
+  }
+
+  let max = 0;
+  for (const n of Object.values(counts)) max = Math.max(max, n);
+  if (max === 0) return { winner: null, tie: false, counts };
+
+  const top = Object.keys(counts).filter((n) => counts[n] === max);
+  return { winner: top.length === 1 ? top[0]! : null, tie: top.length > 1, counts };
+}
+
+/**
+ * Résout le vote : majorité éliminée, égalité repoussée au Bouc Émissaire
+ * ou second vote, grâce de l'Idiot du Village.
+ */
+export function resolveVote(game: Game, votes: Record<string, string>): Game {
+  const { winner, tie } = tallyVotes(game, votes);
+  const hasGoat = hasRole(game, 'bouc-emissaire');
+
+  if (tie && hasGoat) {
+    const goat = game.players.find((p) => p.role === 'bouc-emissaire' && p.alive);
+    if (goat) {
+      const state = killPlayer(game, goat.name);
+      return { ...state, day: { ...game.day, tie: true, voteDone: true, votedOut: goat.name } };
+    }
+  }
+
+  if (tie || !winner) {
+    return { ...game, day: { ...game.day, tie: true, voteDone: true, votedOut: null } };
+  }
+
+  const state = eliminateVoted(game, winner);
+  return { ...state, day: { ...game.day, tie: false, voteDone: true, votedOut: winner } };
+}
+
+/**
+ * Condition de victoire. Les amoureux de camps opposés doivent éliminer
+ * tous les autres joueurs. Les éliminés gagnent ou perdent avec leur camp.
+ */
+export function checkVictory(game: Game): Camp | 'amour' | null {
+  const alive = game.players.filter((p) => p.alive);
+  if (alive.length === 0) return null;
+
+  const wolves = alive.filter((p) => isWolf(p.effectiveRole));
+  const villagers = alive.filter((p) => !isWolf(p.effectiveRole));
+
+  // Cas particulier des amoureux de camps opposés : ils doivent éliminer
+  // tous les autres joueurs. On le teste avant les conditions générales.
+  if (alive.length === 2) {
+    const [a, b] = alive as [Player, Player];
+    if (
+      a.loverOf === b.name &&
+      b.loverOf === a.name &&
+      isWolf(a.effectiveRole) !== isWolf(b.effectiveRole)
+    ) {
+      return 'amour';
+    }
+  }
+
+  if (wolves.length === 0) return 'villageois';
+  if (villagers.length === 0) return 'loups';
+  return null;
+}
+
+/** La Servante Dévouée endosse le blason d'un joueur éliminé par le vote. */
+export function servantTakeRole(game: Game, servantName: string, targetName: string): Game {
+  const servant = byName(game, servantName);
+  const target = byName(game, targetName);
+  if (servant.role !== 'servante-devouee') throw new Error('La Servante Dévouée n’est pas en jeu.');
+  if (!hasPower(target.role)) throw new Error('Elle ne peut endosser qu’un rôle doté d’un pouvoir.');
+  return withPlayer(game, servantName, { effectiveRole: target.role });
+}
+
+/** Nom lisible d'un personnage, pouvoir actif compris. */
+export function displayRole(game: Game, name: string): string {
+  const p = byName(game, name);
+  return ROLE_BY_ID[activeRole(p)].name;
+}

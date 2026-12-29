@@ -128,6 +128,8 @@ export interface Game {
   /** Meneur : a-t-il validé la fin de la nuit ? */
   nightDone: boolean;
   winner: Camp | 'amour' | null;
+  /** Pouvoirs unique à usage unique, déjà consommés dans la partie. */
+  usedPowers: RoleId[];
   /** Journal des annonces, pour la relecture. */
   log: string[];
 }

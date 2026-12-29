@@ -1,0 +1,319 @@
+import { describe, it, expect } from 'vitest';
+import type { Game, RoleId } from '../src/core/types';
+import {
+  createGame,
+  nightSteps,
+  startNextNight,
+  resolveNight,
+  resolveVote,
+  checkVictory,
+  setWolfTarget,
+  witchHeal,
+  witchPoison,
+  motherTarget,
+  colosseRetaliate,
+  chasseurShot,
+  setMonkeyUsed,
+} from '../src/core/engine';
+
+/** Distribution forcée : 8 joueurs, 3 Loups-Garou, majoritaire villageoise. */
+const BASE: RoleId[] = [
+  'loup-garou', 'loup-garou', 'loup-garou',
+  'voyante', 'sorciere', 'cupidon', 'chasseur', 'simple-villageois',
+];
+
+function game(names = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], forced: RoleId[] = BASE): Game {
+  return createGame(names, 1, forced);
+}
+
+function roleOf(g: Game, name: string): RoleId {
+  return g.players.find((p) => p.name === name)!.role;
+}
+
+describe('création de la partie', () => {
+  it('distribue un blason à chaque joueur et garde les rôles secrets', () => {
+    const g = game();
+    expect(g.players).toHaveLength(8);
+    expect(g.phase).toBe('reveal');
+    for (const p of g.players) {
+      expect(p.alive).toBe(true);
+      expect(p.revealed).toBe(false);
+    }
+  });
+
+  it('n’ouvre aucune information de victoire au départ', () => {
+    expect(checkVictory(game())).toBeNull();
+  });
+});
+
+/** Distribution riche : tous les personnages de la première nuit sont présents. */
+const RICH: RoleId[] = [
+  'loup-garou', 'loup-garou', 'loup-garou',
+  'cupidon', 'colosse', 'montreur-d-ours', 'juge-beugle', 'voyante',
+];
+
+function richGame(): Game {
+  return createGame(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], 1, RICH);
+}
+
+describe('ordre d’appel nocturne du livret', () => {
+  it('commence la première nuit par Cupidon, Colosse, Montreur d’Ours et Juge Bègue', () => {
+    expect(nightSteps(richGame()).slice(0, 4)).toEqual([
+      'cupidon', 'colosse', 'montreur-d-ours', 'juge-beugle',
+    ]);
+  });
+
+  it('enchaîne ensuite Comédien, Singe Savant, Voyante, Loups, Puissante Mère, Sorcière', () => {
+    const withAll: RoleId[] = [
+      'loup-garou', 'loup-garou', 'loup-garou',
+      'comedien', 'singe-savant', 'voyante', 'sorciere', 'puissante-mere-des-loups',
+    ];
+    const g = createGame(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], 1, withAll);
+    expect(nightSteps(g)).toEqual([
+      'comedien', 'singe-savant', 'voyante', 'loups-garous', 'mere-des-loups', 'sorciere',
+    ]);
+  });
+
+  it('saute les personnages absents de la partie', () => {
+    const forced: RoleId[] = [
+      'loup-garou', 'loup-garou', 'loup-garou',
+      'voyante', 'sorciere', 'chasseur', 'simple-villageois', 'simple-villageois',
+    ];
+    const g = game(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], forced);
+    const steps = nightSteps(g);
+    expect(steps).not.toContain('cupidon');
+    expect(steps).toContain('voyante');
+    expect(steps).toContain('sorciere');
+  });
+
+  it('n’appelle la Puissante Mère des Loups que les deux premières nuits', () => {
+    const forced: RoleId[] = [
+      'loup-garou', 'loup-garou', 'loup-garou', 'puissante-mere-des-loups',
+      'voyante', 'sorciere', 'chasseur', 'simple-villageois',
+    ];
+    let g = game(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], forced);
+    expect(g.night.number).toBe(1);
+    expect(nightSteps(g)).toContain('mere-des-loups');
+
+    g = startNextNight(resolveNight(g));
+    expect(g.night.number).toBe(2);
+    expect(nightSteps(g)).toContain('mere-des-loups');
+
+    g = startNextNight(resolveNight(g));
+    expect(g.night.number).toBe(3);
+    expect(nightSteps(g)).not.toContain('mere-des-loups');
+  });
+
+  it('n’appelle le Singe Savant qu’une seule nuit', () => {
+    const forced: RoleId[] = [
+      'loup-garou', 'loup-garou', 'loup-garou',
+      'singe-savant', 'voyante', 'sorciere', 'chasseur', 'simple-villageois',
+    ];
+    let g = game(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], forced);
+    expect(nightSteps(g)).toContain('singe-savant');
+
+    // Le pouvoir est consommé quand le meneur le fait jouer.
+    g = setMonkeyUsed(g);
+    g = startNextNight(resolveNight(g));
+    expect(nightSteps(g)).not.toContain('singe-savant');
+  });
+
+  it('laisse le Singe Savant au choix du meneur, sans le consommer', () => {
+    const forced: RoleId[] = [
+      'loup-garou', 'loup-garou', 'loup-garou',
+      'singe-savant', 'voyante', 'sorciere', 'chasseur', 'simple-villageois',
+    ];
+    const g = startNextNight(resolveNight(game(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], forced)));
+    expect(g.usedPowers).toHaveLength(0);
+    expect(nightSteps(g)).toContain('singe-savant');
+  });
+});
+
+describe('résolution de la nuit', () => {
+  it('élimine la victime désignée par les Loups-Garous', () => {
+    const g = setWolfTarget(game(), 'E');
+    const g2 = resolveNight(g);
+    expect(g2.players.find((p) => p.name === 'E')!.alive).toBe(false);
+    expect(g2.day.nightVictims).toContain('E');
+  });
+
+  it('passe la nuit sans victime si les Loups n’ont désigné personne', () => {
+    const g2 = resolveNight(game());
+    expect(g2.day.nightVictims).toHaveLength(0);
+    expect(g2.players.every((p) => p.alive)).toBe(true);
+  });
+
+  it('laisse la Sorcière sauver la victime', () => {
+    const g = witchHeal(setWolfTarget(game(), 'E'));
+    const g2 = resolveNight(g);
+    expect(g2.players.find((p) => p.name === 'E')!.alive).toBe(true);
+    expect(g2.night.healUsed).toBe(true);
+  });
+
+  it('empoisonne le joueur indiqué par la Sorcière', () => {
+    const g = witchPoison(setWolfTarget(game(), 'E'), 'A');
+    const g2 = resolveNight(g);
+    expect(g2.players.find((p) => p.name === 'A')!.alive).toBe(false);
+    expect(g2.night.poisonUsed).toBe(true);
+  });
+
+  it('fait perdre son pouvoir à la cible de la Puissante Mère des Loups', () => {
+    const forced: RoleId[] = [
+      'loup-garou', 'loup-garou', 'loup-garou', 'puissante-mere-des-loups',
+      'voyante', 'sorciere', 'chasseur', 'simple-villageois',
+    ];
+    const g = motherTarget(game(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], forced), 'E');
+    expect(roleOf(g, 'E')).toBe('voyante');
+    expect(g.players.find((p) => p.name === 'E')!.effectiveRole).toBe('simple-villageois');
+  });
+
+  it('ne retire le pouvoir qu’aux Villageois dotés d’un pouvoir', () => {
+    const forced: RoleId[] = [
+      'loup-garou', 'loup-garou', 'loup-garou', 'puissante-mere-des-loups',
+      'voyante', 'simple-villageois', 'chasseur', 'simple-villageois',
+    ];
+    const g = motherTarget(game(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], forced), 'F');
+    expect(g.players.find((p) => p.name === 'F')!.effectiveRole).toBe('simple-villageois');
+  });
+
+  it('laisse le Colosse riposter et emporte un Loup-Garou avec lui', () => {
+    const forced: RoleId[] = [
+      'loup-garou', 'loup-garou', 'loup-garou',
+      'colosse', 'voyante', 'sorciere', 'chasseur', 'simple-villageois',
+    ];
+    const g = colosseRetaliate(setWolfTarget(game(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], forced), 'D'), 'A');
+    const g2 = resolveNight(g);
+    expect(g2.players.find((p) => p.name === 'D')!.alive).toBe(false);
+    expect(g2.players.find((p) => p.name === 'A')!.alive).toBe(false);
+  });
+
+  it('ne fait pas riposter le Colosse s’il survit', () => {
+    const forced: RoleId[] = [
+      'loup-garou', 'loup-garou', 'loup-garou',
+      'colosse', 'voyante', 'sorciere', 'chasseur', 'simple-villageois',
+    ];
+    const g = setWolfTarget(game(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], forced), 'E');
+    const g2 = resolveNight(g);
+    expect(g2.players.find((p) => p.name === 'D')!.alive).toBe(true);
+    expect(g2.players.filter((p) => !p.alive)).toHaveLength(1);
+  });
+});
+
+describe('vote du village', () => {
+  it('élimine le joueur qui recueille la majorité', () => {
+    const g = resolveVote(game(), { A: 'E', B: 'E', C: 'E', D: 'E', F: 'E', G: 'E', H: 'E' });
+    expect(g.players.find((p) => p.name === 'E')!.alive).toBe(false);
+    expect(g.day.votedOut).toBe('E');
+  });
+
+  it('ne retire personne en cas d’égalité sans Bouc Émissaire', () => {
+    const g = resolveVote(game(), { A: 'E', B: 'E', C: 'F', D: 'F', E: 'E', F: 'F', G: 'A', H: 'A' });
+    expect(g.day.tie).toBe(true);
+    expect(g.players.every((p) => p.alive)).toBe(true);
+  });
+
+  it('élimine le Bouc Émissaire à la place d’un deuxième vote', () => {
+    const forced: RoleId[] = [
+      'loup-garou', 'loup-garou', 'loup-garou',
+      'bouc-emissaire', 'voyante', 'sorciere', 'chasseur', 'simple-villageois',
+    ];
+    const g = game(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], forced);
+    const g2 = resolveVote(g, { A: 'E', B: 'E', C: 'F', D: 'F', E: 'E', F: 'F', G: 'A', H: 'A' });
+    expect(g2.day.tie).toBe(true);
+    expect(g2.players.find((p) => p.name === 'D')!.alive).toBe(false);
+  });
+
+  it('gracie l’Idiot du Village à sa première exécution', () => {
+    const forced: RoleId[] = [
+      'loup-garou', 'loup-garou', 'loup-garou',
+      'idiot-du-village', 'voyante', 'sorciere', 'chasseur', 'simple-villageois',
+    ];
+    const g = game(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], forced);
+    const g2 = resolveVote(g, { A: 'D', B: 'D', C: 'D', D: 'D', E: 'D', F: 'D', G: 'D', H: 'D' });
+    expect(g2.players.find((p) => p.name === 'D')!.alive).toBe(true);
+    expect(g2.players.find((p) => p.name === 'D')!.cannotVote).toBe(true);
+  });
+
+  it('élimine définitivement l’Idiot du Village voté une seconde fois', () => {
+    const forced: RoleId[] = [
+      'loup-garou', 'loup-garou', 'loup-garou',
+      'idiot-du-village', 'voyante', 'sorciere', 'chasseur', 'simple-villageois',
+    ];
+    const g = game(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], forced);
+    const g1 = resolveVote(g, { A: 'D', B: 'D', C: 'D', D: 'D', E: 'D', F: 'D', G: 'D', H: 'D' });
+    const g2 = resolveVote(g1, { A: 'D', B: 'D', C: 'D', E: 'D', F: 'D', G: 'D', H: 'D' });
+    expect(g2.players.find((p) => p.name === 'D')!.alive).toBe(false);
+  });
+
+  it('laisse le Chasseur emporter un joueur avec lui', () => {
+    const g = chasseurShot(resolveVote(game(), { A: 'G', B: 'G', C: 'G', D: 'G', E: 'G', F: 'G', H: 'G' }), 'A');
+    expect(g.players.find((p) => p.name === 'G')!.alive).toBe(false);
+    expect(g.players.find((p) => p.name === 'A')!.alive).toBe(false);
+  });
+});
+
+describe('conditions de victoire', () => {
+  it('donne la victoire au village quand plus aucun Loup-Garou ne vit', () => {
+    const g = game();
+    const wolves = g.players.filter((p) => roleOf(g, p.name) === 'loup-garou');
+    let state = g;
+    for (const w of wolves) {
+      state = { ...state, players: state.players.map((p) => (p.name === w.name ? { ...p, alive: false } : p)) };
+    }
+    expect(checkVictory(state)).toBe('villageois');
+  });
+
+  it('donne la victoire aux loups quand plus aucun Villageois ne vit', () => {
+    const g = game();
+    let state = g;
+    for (const p of state.players) {
+      if (roleOf(g, p.name) !== 'loup-garou') {
+        state = { ...state, players: state.players.map((x) => (x.name === p.name ? { ...x, alive: false } : x)) };
+      }
+    }
+    expect(checkVictory(state)).toBe('loups');
+  });
+
+  it('remporte la victoire particulière des amoureux mixtes', () => {
+    // A est Loup-Garou, B est Voyante : amoureux de camps opposés.
+    const forced: RoleId[] = [
+      'loup-garou', 'voyante', 'loup-garou', 'loup-garou',
+      'cupidon', 'sorciere', 'chasseur', 'simple-villageois',
+    ];
+    const g = game(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], forced);
+    let state: Game = {
+      ...g,
+      players: g.players.map((p) =>
+        p.name === 'A' || p.name === 'B' ? { ...p, loverOf: p.name === 'A' ? 'B' : 'A' } : p,
+      ),
+    };
+    // Tous les autres sont éliminés, les amoureux vivent.
+    state = {
+      ...state,
+      players: state.players.map((p) => (p.name === 'A' || p.name === 'B' ? p : { ...p, alive: false })),
+    };
+    expect(checkVictory(state)).toBe('amour');
+  });
+
+  it('ne déclenche pas la victoire des amoureux tant que la partie continue', () => {
+    const forced: RoleId[] = [
+      'loup-garou', 'voyante', 'loup-garou', 'loup-garou',
+      'cupidon', 'sorciere', 'chasseur', 'simple-villageois',
+    ];
+    const g = game(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], forced);
+    const state: Game = {
+      ...g,
+      players: g.players.map((p) =>
+        p.name === 'A' || p.name === 'B' ? { ...p, loverOf: p.name === 'A' ? 'B' : 'A' } : p,
+      ),
+    };
+    // Les deux autres Loups tombent, mais des Villageois vivent encore.
+    const after: Game = {
+      ...state,
+      players: state.players.map((p) =>
+        (p.name === 'C' || p.name === 'D') && p.role === 'loup-garou' ? { ...p, alive: false } : p,
+      ),
+    };
+    expect(checkVictory(after)).toBeNull();
+  });
+});
