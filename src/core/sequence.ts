@@ -1,6 +1,5 @@
-import type { Game } from './types';
-import { ROLE_BY_ID } from './roles';
-import { nightSteps, type NightStep } from './engine';
+import type { Game, RoleId } from './types';
+import { nightSteps, activeRole, type NightStep } from './engine';
 
 /**
  * La séquence que le compteur déroule, une étape après l'autre.
@@ -24,7 +23,11 @@ export type BeatAction =
   //** Cupidon associe deux joueurs. */
   | { kind: 'lovers'; prompt: string }
   //** La Sorcière voit la victime et choisit sa potion. */
-  | { kind: 'witch'; prompt: string };
+  | { kind: 'witch'; prompt: string }
+  /** Le Comédien incarne un blason posé au centre de la table. */
+  | { kind: 'comedian'; prompt: string }
+  /** Le Singe Savant désigne un joueur, puis un autre, jusqu'à s'arrêter. */
+  | { kind: 'monkey'; prompt: string };
 
 export interface Beat {
   //** Étape de la séquence officielle, ou les deux bornes de la nuit. */
@@ -35,6 +38,12 @@ export interface Beat {
   action: BeatAction;
   //** Attente avant de passer à l'étape suivante. */
   waitMs: number;
+  /**
+   * Certaines étapes ne se déclenchent que sous une condition tranchée pendant
+   * la nuit, comme la riposte du Colosse s'il a été mordu. L'interface saute
+   * une étape dont ce test échoue.
+   */
+  appliesTo?: (game: Game) => boolean;
 }
 
 /** Ce que chaque étape officielle demande aux joueurs. */
@@ -43,35 +52,39 @@ const ACTION_OF: Record<NightStep, BeatAction> = {
   colosse: { kind: 'none' },
   'montreur-d-ours': { kind: 'none' },
   'juge-beugle': { kind: 'none' },
-  comedien: { kind: 'none' },
-  'singe-savant': { kind: 'none' },
+  comedien: { kind: 'comedian', prompt: 'Le Comédien incarne un blason posé au centre.' },
+  'singe-savant': { kind: 'monkey', prompt: 'Tapez un joueur. Si ce n’est pas un Loup, vous pouvez continuer.' },
   voyante: { kind: 'single', prompt: 'Tapez un joueur pour voir sa carte.', reveal: true },
   'loups-garous': { kind: 'single', prompt: 'Tapez la victime des Loups-Garous.', reveal: false },
   'mere-des-loups': { kind: 'single', prompt: 'Tapez le joueur que la Puissante Mère observe.', reveal: false },
   sorciere: { kind: 'witch', prompt: 'La Sorcière voit la victime et choisit sa potion.' },
+  'petite-fille': { kind: 'none' },
+  'colosse-reprised': { kind: 'single', prompt: 'Le Colosse pointe le Loup-Garou qu’il veut éliminer.', reveal: false },
 };
-
-/** Le blason correspond à chaque étape officielle. */
-const ROLE_OF_STEP: Record<NightStep, string> = {
-  cupidon: 'cupidon',
-  colosse: 'colosse',
-  'montreur-d-ours': 'montreur-d-ours',
-  'juge-beugle': 'juge-beugle',
-  comedien: 'comedien',
-  'singe-savant': 'singe-savant',
-  voyante: 'voyante',
-  'loups-garous': 'loup-garou',
-  'mere-des-loups': 'puissante-mere-des-loups',
-  sorciere: 'sorciere',
-};
-
-function nameOf(step: NightStep): string {
-  const role = ROLE_BY_ID[ROLE_OF_STEP[step] as keyof typeof ROLE_BY_ID];
-  return role ? role.name : step;
-}
 
 /**
- * Construit la nuit : endormissement, puis chaque réveil dans lordre du livret,
+ * La réplique dite à voix haute, reprise du livret. Les articles et les verbes
+ * changent selon le personnage : on le « réveille », on lui « fait lever la
+ * main », on lui « fait montrer son signe ».
+ */
+const SAY_OF: Record<NightStep, string> = {
+  cupidon: 'Cupidon se réveille…',
+  colosse: 'Le Colosse lève la main pour être reconnu…',
+  'montreur-d-ours': 'Le Montreur d’Ours lève la main pour être reconnu…',
+  'juge-beugle': 'Le Juge Bègue montre son signe…',
+  comedien: 'Le Comédien se réveille…',
+  'singe-savant': 'Le Singe Savant se réveille…',
+  voyante: 'La Voyante se réveille…',
+  'loups-garous': 'Les Loups-Garous se réveillent…',
+  'mere-des-loups': 'La Puissante Mère des Loups se réveille…',
+  sorciere: 'La Sorcière se réveille…',
+  'petite-fille': 'La Petite Fille entrouvre les yeux et espionne les Loups-Garous.',
+  'colosse-reprised': 'Le Colosse a été attaqué. Sa riposte est fatale : il pointe un Loup-Garou.',
+};
+
+
+/**
+ * Construit la nuit : endormissement, puis chaque réveil dans l’ordre du livret,
  * puis le réveil du village.
  */
 export function nightBeats(game: Game): Beat[] {
@@ -81,13 +94,41 @@ export function nightBeats(game: Game): Beat[] {
 
   for (const step of nightSteps(game)) {
     const action = ACTION_OF[step];
-    // Le livret parle des « Loups-Garous » au pluriel, pas du blason « Loup-Garou ».
-    const say = step === 'loups-garous'
-      ? 'Les Loups-Garous se réveillent…'
-      : `${nameOf(step)} se réveille…`;
-    beats.push({ step, say, action, waitMs: action.kind === 'none' ? SLEEP_MS : AFTER_ACTION_MS });
+    beats.push({ step, say: SAY_OF[step], action, waitMs: action.kind === 'none' ? SLEEP_MS : AFTER_ACTION_MS });
+
+    // Note du livret, sous l'étape 4 : la Petite Fille espionne ce réveil-là.
+    if (step === 'loups-garous' && inPlay(game, 'petite-fille')) {
+      beats.push({
+        step: 'petite-fille',
+        say: SAY_OF['petite-fille'],
+        action: { kind: 'none' },
+        waitMs: SLEEP_MS,
+      });
+    }
+  }
+
+  // Fin de nuit : le Colosse riposte s'il a été mordu par les Loups-Garous.
+  if (inPlay(game, 'colosse')) {
+    beats.push({
+      step: 'colosse-reprised',
+      say: SAY_OF['colosse-reprised'],
+      action: ACTION_OF['colosse-reprised'],
+      waitMs: AFTER_ACTION_MS,
+      appliesTo: (g) => g.night.wolfTarget === colosseName(g),
+    });
   }
 
   beats.push({ step: 'reveil', say: 'Le village s’éveille…', action: { kind: 'none' }, waitMs: SLEEP_MS });
   return beats;
+}
+
+/** Le personnage est-il en jeu, pouvoir actif compris ? */
+function inPlay(game: Game, role: RoleId): boolean {
+  return game.players.some((p) => p.alive && activeRole(p) === role);
+}
+
+/** Le nom du Colosse, ou une chaîne vide s'il n'est pas en jeu. */
+function colosseName(game: Game): string {
+  const colosse = game.players.find((p) => p.alive && activeRole(p) === 'colosse');
+  return colosse ? colosse.name : '';
 }

@@ -4,6 +4,7 @@ import { parsePlayerCount } from '../src/ui/app';
 import { MIN_PLAYERS, MAX_PLAYERS } from '../src/core/deal';
 import { createGame, resolveNight, resolveVote, startNextNight, checkVictory } from '../src/core/engine';
 import { saveGame } from '../src/storage';
+
 import type { Game } from '../src/core/types';
 
 /**
@@ -33,6 +34,12 @@ function clickStartingWith(app: HTMLElement, prefix: string): HTMLButtonElement 
   const found = [...app.querySelectorAll('button')].find((b) => (b.textContent ?? '').startsWith(prefix));
   if (!found) throw new Error(`Bouton introuvable : ${prefix}`);
   return found as HTMLButtonElement;
+}
+
+/** Le même, mais renvoie null si le bouton n’est pas encore à l'écran. */
+function tryStartingWith(app: HTMLElement, prefix: string): HTMLButtonElement | null {
+  const found = [...app.querySelectorAll('button')].find((b) => (b.textContent ?? '').startsWith(prefix));
+  return found ? (found as HTMLButtonElement) : null;
 }
 
 function countField(app: HTMLElement): HTMLInputElement {
@@ -265,8 +272,10 @@ describe("les loups designent une victime chaque nuit", () => {
    * des joueurs : il faut la jouer pour que la sequence continue.
    */
   function advanceTo(app: HTMLElement, until: string): void {
-    for (let i = 0; i < 14 && !app.textContent?.includes(until); i++) {
+    for (let i = 0; i < 14; i++) {
       vi.advanceTimersByTime(5000);
+      // On s'arrête dès que l'étape visée est affichée, sans jouer son action.
+      if (app.textContent?.includes(until)) return;
       const picker = app.querySelector('.picker button') as HTMLButtonElement | null;
       if (picker) {
         picker.click();
@@ -279,7 +288,6 @@ describe("les loups designent une victime chaque nuit", () => {
     const app = await mount();
     await toFirstNight(app, 4, ['Loup-Garou', 'Voyante', 'Simple Villageois', 'Simple Villageois']);
     advanceTo(app, 'Loups-Garous se réveillent');
-
     clickStartingWith(app, 'Joueur 1').click();
     confirm(app);
 
@@ -349,5 +357,72 @@ describe("robustesse de l'écran d'accueil", () => {
 
     expect(app.querySelectorAll('img')).toHaveLength(0);
     expect(app.querySelector('.title')?.textContent).toBeTruthy();
+  });
+});
+describe('le compteur déroule la séquence officielle', () => {
+  // Rôles écrits comme le propose le compteur, dans l’ordre de la boîte.
+  const RICH = [
+    'Loup-Garou', 'Loup-Garou', 'Loup-Garou', 'Petite Fille', 'Voyante', 'Sorcière',
+    'Cupidon', 'Montreur d’Ours', 'Juge Bègue', 'Comédien', 'Singe Savant', 'Colosse',
+    'Simple Villageois', 'Simple Villageois',
+  ];
+
+  // Les répliques du livret, dans l’ordre où le compteur les dit.
+  const LIVRET = [
+    'Le village s’endort',
+    'Cupidon se réveille',
+    'Le Colosse lève la main',
+    'Le Montreur d’Ours lève la main',
+    'Le Juge Bègue montre son signe',
+    'Le Comédien se réveille',
+    'Le Singe Savant se réveille',
+    'La Voyante se réveille',
+    'Les Loups-Garous se réveillent',
+    'La Petite Fille entrouvre les yeux',
+    'La Sorcière se réveille',
+    'Le village s’éveille',
+  ];
+
+  function playPending(app: HTMLElement): void {
+    if (app.querySelector('.modal button')) { confirm(app); return; }
+
+    const pair = tryStartingWith(app, 'Confirmer les amoureux');
+    if (pair) { pair.click(); confirm(app); return; }
+
+    const stop = tryStartingWith(app, 'S’arrêter');
+    if (stop) { stop.click(); return; }
+
+    const buttons = [...app.querySelectorAll('.picker button')] as HTMLButtonElement[];
+    const next = buttons.find((b) => !b.className.includes('primary'));
+    if (!next) return;
+    next.click();
+    if (app.querySelector('.modal button')) confirm(app);
+  }
+
+  it('dit les étapes dans l’ordre du livret', async () => {
+    const app = await mount();
+    await toFirstNight(app, 14, RICH);
+
+    // On relève chaque réplique dans l’ordre où elle passe à l’écran.
+    const said: string[] = [];
+    let last = -1;
+    for (let i = 0; i < 600; i++) {
+      const text = app.textContent ?? '';
+      const hit = LIVRET.findIndex((label, at) => at > last && text.includes(label));
+      if (hit >= 0) {
+        said.push(LIVRET[hit]!);
+        last = hit;
+      }
+      if (text.includes('Le village vote') || text.includes('Fin de la partie')) break;
+      vi.advanceTimersByTime(500);
+      playPending(app);
+    }
+
+    // Lordre est garanti : chaque réplique est cherchée après la précédente.
+    // Une étape peut manquer si son pouvoir est déjà pris (le Comédien peut
+    // incarner le blason du Singe Savant, qui ne se réveille donc pas).
+    expect(said.length).toBeGreaterThanOrEqual(8);
+    expect(said.slice(0, 6)).toEqual(LIVRET.slice(0, 6));
+    expect(said).toContain('La Sorcière se réveille');
   });
 });

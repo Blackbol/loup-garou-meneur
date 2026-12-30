@@ -1,5 +1,5 @@
 import type { Camp, Game, Player, RoleId } from './types';
-import { ROLE_BY_ID, hasPower, isWolf } from './roles';
+import { ROLES, ROLE_BY_ID, hasPower, isWolf } from './roles';
 import { dealRoles } from './deal';
 
 export type NightStep =
@@ -12,7 +12,11 @@ export type NightStep =
   | 'voyante'
   | 'loups-garous'
   | 'mere-des-loups'
-  | 'sorciere';
+  | 'sorciere'
+  /** La Petite Fille espionne pendant le réveil des Loups-Garous. */
+  | 'petite-fille'
+  /** Le Colosse riposte, en fin de nuit, s'il a été mordu. */
+  | 'colosse-reprised';
 
 function blankNight(number: number) {
   return {
@@ -70,7 +74,67 @@ export function createGame(names: string[], seed: number, forced?: RoleId[]): Ga
     nightDone: false,
     winner: null,
     usedPowers: [],
+    centerBlasons: centerBlasonsFor(3, seed),
     log: [],
+  };
+}
+
+/**
+ * Blasons que le meneur pose au centre : des Villageois dotés d'un pouvoir,
+ * hors Cupidon, Marionnettiste, Servante Dévouée et Idiot du Village.
+ */
+export const CENTER_EXCLUDED: RoleId[] = [
+  'cupidon', 'marionnettiste', 'servante-devouee', 'idiot-du-village',
+];
+
+function centerBlasonsFor(count: number, seed: number): RoleId[] {
+  const pool = ROLES
+    .filter((r) => r.camp === 'villageois' && r.power && !CENTER_EXCLUDED.includes(r.id))
+    .map((r) => r.id);
+  const picked: RoleId[] = [];
+  let rest = pool.slice();
+  for (let i = 0; i < count && rest.length > 0; i += 1) {
+    const at = Math.abs(Math.trunc(seed)) % rest.length;
+    picked.push(rest[at]!);
+    rest.splice(at, 1);
+  }
+  return picked;
+}
+
+/** Résultat de l'inspection du Singe Savant. */
+export interface MonkeyResult {
+  game: Game;
+  role: RoleId;
+  wolf: boolean;
+  /** Le Singe Savant est tombé sur un Loup : sa nuit s'achève ici. */
+  over: boolean;
+}
+
+/**
+ * Le Singe Savant désigne un joueur et voit son blason. S'il tombe sur un
+ * Loup-Garou, le cri d'un singe apeuré l'élimine sur place.
+ */
+export function monkeyInspect(game: Game, name: string): MonkeyResult {
+  const target = byName(game, name);
+  const monkey = game.players.find((p) => p.alive && activeRole(p) === 'singe-savant');
+  if (!monkey) throw new Error('Le Singe Savant nest pas en jeu.');
+
+  const role = activeRole(target);
+  const wolf = isWolf(role);
+  if (!wolf) {
+    return {
+      game: { ...game, usedPowers: game.usedPowers.includes('singe-savant') ? game.usedPowers : [...game.usedPowers, 'singe-savant'] },
+      role,
+      wolf: false,
+      over: false,
+    };
+  }
+
+  return {
+    game: killPlayer({ ...game, usedPowers: game.usedPowers.includes('singe-savant') ? game.usedPowers : [...game.usedPowers, 'singe-savant'] }, monkey.name),
+    role,
+    wolf: true,
+    over: true,
   };
 }
 
@@ -159,9 +223,15 @@ export function colosseRetaliate(game: Game, name: string): Game {
 }
 
 /** Le Chasseur sort son fusil quand il est éliminé. */
+/**
+ * Le Chasseur élimine la cible de son choix, une seule fois dans la partie.
+ */
 export function chasseurShot(game: Game, name: string): Game {
   byName(game, name);
-  return killPlayer(game, name);
+  const used: RoleId[] = game.usedPowers.includes('chasseur')
+    ? game.usedPowers
+    : [...game.usedPowers, 'chasseur'];
+  return killPlayer({ ...game, usedPowers: used }, name);
 }
 
 export function killPlayer(game: Game, name: string): Game {

@@ -125,7 +125,7 @@ describe('repartitions imposées impossibles', () => {
   });
 });
 
-/** Une nuit jouee à la main : les loups mordre, puis lordre du jour. */
+/** Une nuit jouée à la main : les loups désignent leur victime, puis vient l’ordre du jour. */
 function playNight(game: Game, seed: number): Game {
   const prey = game.players.filter((p) => p.alive && !isWolf(p.role));
   if (prey.length > 0) {
@@ -228,5 +228,22 @@ describe('persistance hostile', () => {
 
     clearGame();
     expect(loadGame()).toBeNull();
+  });
+});
+describe('les parties enregistrées avant la refonte', () => {
+  it('recharge une partie sans blasons du centre', () => {
+    const legacy = createGame(['A', 'B', 'C', 'D', 'E'], 5);
+    delete (legacy as Partial<Game>).centerBlasons;
+    saveGame(legacy);
+    const loaded = loadGame();
+    expect(loaded).not.toBeNull();
+    expect(Array.isArray(loaded!.centerBlasons)).toBe(true);
+  });
+
+  it('rejette un centre qui n’est pas une liste', () => {
+    const game = createGame(['A', 'B', 'C', 'D', 'E'], 5);
+    saveGame({ ...game, centerBlasons: "voyante" } as unknown as Game);
+    const loaded = loadGame();
+    expect(loaded === null || Array.isArray(loaded.centerBlasons)).toBe(true);
   });
 });

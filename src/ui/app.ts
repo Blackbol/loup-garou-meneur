@@ -11,7 +11,12 @@ import {
   witchPoison,
   motherTarget,
   checkVictory,
+  colosseRetaliate,
+  setComedianChoice,
+  monkeyInspect,
+  chasseurShot,
 } from '../core/engine';
+import { isWolf } from '../core/roles';
 import { nightBeats, SLEEP_MS, AFTER_ACTION_MS, type Beat } from '../core/sequence';
 import { dayAnnouncements, victoryAnnouncement } from '../core/narration';
 import { createSpeech, speakLines, type Speech } from '../speech';
@@ -37,11 +42,13 @@ interface State {
   game: Game | null;
   names: string[];
   playerCount: string;
-  /** Rôles déjà rentrés à la main, dans lordre des joueurs. */
+  /** Rôles déjà rentrés à la main, dans l’ordre des joueurs. */
   claimed: RoleId[];
   roleIndex: number;
   beatIndex: number;
   beatPhase: BeatPhase;
+  /** Le Singe Savant est-il tombé sur un Loup, ou a-t-il choisi de s'arrêter ? */
+  monkeyOver: boolean;
   /** Le sélecteur de blason est déplié pour le joueur courant. */
   roleOpen: boolean;
   /** Joueur tapé pendant l'étape courante. */
@@ -62,6 +69,7 @@ const state: State = {
   roleIndex: 0,
   beatIndex: 0,
   beatPhase: 'annonce',
+  monkeyOver: false,
   roleOpen: false,
   picked: null,
   lovers: [],
@@ -90,6 +98,13 @@ function el(tag: string, className: string, text?: string): HTMLElement {
   const node = document.createElement(tag);
   node.className = className;
   if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+/** Un conteneur avec des enfants dedans. */
+function group(className: string, ...children: HTMLElement[]): HTMLElement {
+  const node = el('div', className);
+  for (const child of children) node.append(child);
   return node;
 }
 
@@ -147,15 +162,16 @@ function confirmDialog(): HTMLElement {
   return veil;
 }
 
-/** Grille de joueurs, cartes cachees : on tape un nom, jamais un role. */
+/** Grille de joueurs, cartes cachées : on tape un nom, jamais un rôle. */
 function playerGrid(
   players: { name: string }[],
   onPick: (name: string) => void,
-  selected?: string | null,
+  selected?: string | string[] | null,
 ): HTMLElement {
   const grid = el('div', 'picker');
+  const chosen = Array.isArray(selected) ? selected : [selected];
   for (const p of players) {
-    const b = button(p.name, () => onPick(p.name), selected === p.name ? 'primary' : 'ghost');
+    const b = button(p.name, () => onPick(p.name), chosen.includes(p.name) ? 'primary' : 'ghost');
     b.dataset.player = p.name;
     grid.append(b);
   }
@@ -313,10 +329,17 @@ function renderRole(): HTMLElement {
 
 /* ---------------------------------------------------------------- nuit */
 
+/** L'étape courante, en sautant celles dont la condition n'est pas réunie. */
 function currentBeat(): Beat | null {
   if (!state.game) return null;
   const beats = nightBeats(state.game);
-  return beats[state.beatIndex] ?? null;
+  let i = state.beatIndex;
+  while (i < beats.length) {
+    const beat = beats[i]!;
+    if (!beat.appliesTo || beat.appliesTo(state.game!)) return beat;
+    i += 1;
+  }
+  return null;
 }
 
 /** Affiche la première étape et attend son délai avant de passer à la suite. */
@@ -368,15 +391,26 @@ function renderNuit(): HTMLElement {
 
   const alive = game.players.filter((p) => p.alive);
 
+  // L'action est jouée : plus aucun bouton, sinon un second appui remettrait
+  // le minuteur à zéro et l'étape ne démarrerait jamais.
+  // Une fois l'action jouée, on fige les commandes : un second appui remettrait
+  // le minuteur à zéro et l'étape ne démarrerait jamais. Le résultat, lui, reste
+  // affiché pour que le joueur ait vu sa carte avant que le village se réveille.
+  const locked = state.beatPhase === 'attente';
+  if (locked) body.append(el('p', 'note', 'Le compteur passe à l’étape suivante…'));
+
   if (beat.action.kind === 'single') {
-    body.append(el('p', 'note', beat.action.prompt));
-    body.append(playerGrid(alive, (name) => {
+    if (!locked) body.append(el('p', 'note', beat.action.prompt));
+    // Le Colosse ne peut achever qu'un Loup-Garou.
+    const pool = beat.step === 'colosse-reprised' ? alive.filter((p) => isWolf(roleOf(game, p.name))) : alive;
+    if (!locked) body.append(playerGrid(pool, (name) => {
       const action = beat.action;
       if (action.kind !== 'single') return;
       ask(`Confirmer : ${name} ?`, () => {
         state.picked = name;
         if (beat.step === 'loups-garous') state.game = setWolfTarget(state.game!, name);
         if (beat.step === 'mere-des-loups') state.game = motherTarget(state.game!, name);
+        if (beat.step === 'colosse-reprised') state.game = colosseRetaliate(state.game!, name);
         persist();
         state.beatPhase = 'attente';
         announce(action.reveal ? [`Voici la carte de ${name} : ${ROLE_BY_ID[roleOf(game, name)].name}.`] : [`C’est noté : ${name}.`]);
@@ -390,17 +424,78 @@ function renderNuit(): HTMLElement {
     }
   }
 
+  if (beat.action.kind === 'comedian') {
+    body.append(el('p', 'note', beat.action.prompt));
+    const pool = game.centerBlasons.filter((id) => !game.usedPowers.includes(id));
+    if (pool.length === 0) {
+      body.append(el('p', 'note', 'Plus aucun blason du centre disponible.'));
+      schedule(beat.waitMs);
+    } else if (!locked) {
+      const chips: HTMLElement[] = [];
+      for (const id of pool) {
+        chips.push(button(ROLE_BY_ID[id].name, () => {
+          ask(`Confirmer : ${ROLE_BY_ID[id].name} ?`, () => {
+            state.game = setComedianChoice(state.game!, id);
+            persist();
+            state.beatPhase = 'attente';
+            announce([`Le Comédien incarne ${ROLE_BY_ID[id].name}.`]);
+            schedule(AFTER_ACTION_MS);
+            render();
+          });
+        }, state.picked === id ? 'primary' : 'ghost'));
+      }
+      body.append(group('picker', ...chips));
+    }
+  }
+
+  if (beat.action.kind === 'monkey') {
+    body.append(el('p', 'note', beat.action.prompt));
+    if (!state.monkeyOver && !locked) {
+      body.append(playerGrid(alive, (name) => {
+        ask(`Confirmer : ${name} ?`, () => {
+          const result = monkeyInspect(state.game!, name);
+          state.game = result.game;
+          state.picked = name;
+          state.monkeyOver = result.wolf;
+          persist();
+          if (result.wolf) {
+            // Le cri d’un singe apeuré achève sa nuit : rien ne reste à jouer.
+            state.beatPhase = 'attente';
+            announce([`Le Singe Savant tombe sur ${ROLE_BY_ID[result.role].name} : un cri de singe apeuré.`]);
+            schedule(AFTER_ACTION_MS);
+          } else {
+            announce([`${name} est ${ROLE_BY_ID[result.role].name}.`]);
+          }
+          render();
+        });
+      }, state.picked));
+
+      if (state.picked && !state.monkeyOver) {
+        body.append(el('p', 'role-name', ROLE_BY_ID[roleOf(game, state.picked)].name));
+        body.append(group('actions',
+          button('Continuer', () => { state.picked = null; render(); }, 'ghost'),
+          button("S'arrêter", () => {
+            state.monkeyOver = true;
+            state.beatPhase = 'attente';
+            announce(['Le Singe Savant se rendort.']);
+            schedule(AFTER_ACTION_MS);
+            render();
+          }, 'primary')));
+      }
+    }
+  }
+
   if (beat.action.kind === 'lovers') {
-    body.append(el('p', 'note', 'Cupidon choisit deux amoureux. Tapez deux joueurs.'));
-    body.append(playerGrid(alive, (name) => {
+    if (!locked) body.append(el('p', 'note', 'Cupidon choisit deux amoureux. Tapez deux joueurs.'));
+    if (!locked) body.append(playerGrid(alive, (name) => {
       if (state.lovers.includes(name)) {
         state.lovers = state.lovers.filter((n) => n !== name);
       } else if (state.lovers.length < 2) {
         state.lovers.push(name);
       }
       render();
-    }));
-    if (state.lovers.length === 2) {
+    }, state.lovers));
+    if (!locked && state.lovers.length === 2) {
       body.append(button('Confirmer les amoureux', () => {
         const pair = state.lovers.join(' et ');
         ask(`Confirmer : ${pair} ?`, () => {
@@ -468,6 +563,27 @@ function renderJour(): HTMLElement {
       ? 'Nuit blanche : personne n’est mort.'
       : `Ils sont morts : ${victims.join(', ')}.`),
   );
+
+  if (game.day.bearGrowled) {
+    body.append(el('p', 'announce', 'Le Montreur d’Ours grogne : un Loup-Garou vit près de lui.'));
+  }
+
+  const hunter = game.players.find(
+    (p) => !p.alive && p.role === 'chasseur' && !game.usedPowers.includes('chasseur'),
+  );
+  if (hunter) {
+    body.append(el('p', 'announce', `${hunter.name} était le Chasseur : il sort son fusil.`));
+    body.append(el('p', 'note', 'Tapez le joueur qu’il élimine.'));
+    const targets = game.players.filter((p) => p.alive);
+    body.append(playerGrid(targets, (name) => {
+      ask(`Confirmer : ${name} ?`, () => {
+        state.game = chasseurShot(state.game!, name);
+        persist();
+        announce([`${name} est abattu par le Chasseur.`]);
+        render();
+      });
+    }, state.picked));
+  }
 
   const alive = game.players.filter((p) => p.alive);
   body.append(el('p', 'note', 'Chaque joueur vivant tape la personne à éliminer.'));

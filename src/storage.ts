@@ -1,5 +1,5 @@
 import type { Game, Player, RoleId } from './core/types';
-import { ROLE_BY_ID } from './core/roles';
+import { ROLES, ROLE_BY_ID } from './core/roles';
 
 /**
  * Persistance locale : une partie survit au rechargement du téléphone.
@@ -56,7 +56,19 @@ function isGame(value: unknown): value is Game {
   if (typeof g.night?.number !== 'number' || !Number.isInteger(g.night.number)) return false;
   if (g.phase !== 'reveal' && g.phase !== 'nuit' && g.phase !== 'jour') return false;
   if (!Array.isArray(g.day?.nightVictims)) return false;
+  // Les blasons du centre sont apparus après la première mise en ligne : une
+  // partie déjà enregistrée peut ne pas les avoir.
+  if (g.centerBlasons !== undefined && !Array.isArray(g.centerBlasons)) return false;
   return true;
+}
+
+/** Remplit ce qui manque à une partie rechargeée depuis une ancienne version. */
+function normalize(value: Game): Game {
+  const ids = ROLES.map((r) => r.id);
+  const center = Array.isArray(value.centerBlasons)
+    ? value.centerBlasons.filter((id) => ids.includes(id))
+    : [];
+  return { ...value, centerBlasons: center };
 }
 
 export function loadGame(): Game | null {
@@ -67,7 +79,7 @@ export function loadGame(): Game | null {
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!isGame(parsed)) return null;
-    return parsed;
+    return normalize(parsed);
   } catch {
     return null;
   }

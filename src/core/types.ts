@@ -130,6 +130,11 @@ export interface Game {
   winner: Camp | 'amour' | null;
   /** Pouvoirs unique à usage unique, déjà consommés dans la partie. */
   usedPowers: RoleId[];
+  /**
+   * Les trois blasons de Villageois à pouvoir posés face visible au centre de
+   * la table. Le Comédien peut en incarner un chaque nuit.
+   */
+  centerBlasons: RoleId[];
   /** Journal des annonces, pour la relecture. */
   log: string[];
 }

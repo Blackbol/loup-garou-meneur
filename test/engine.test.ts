@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Game, RoleId } from '../src/core/types';
+import { ROLE_BY_ID } from '../src/core/roles';
 import {
   createGame,
   nightSteps,
@@ -8,6 +9,7 @@ import {
   resolveVote,
   checkVictory,
   setWolfTarget,
+  monkeyInspect,
   witchHeal,
   witchPoison,
   motherTarget,
@@ -315,5 +317,96 @@ describe('conditions de victoire', () => {
       ),
     };
     expect(checkVictory(after)).toBeNull();
+  });
+});
+describe('les blasons posés au centre de la table', () => {
+  it('compte exactement trois blasons', () => {
+    expect(createGame(['A', 'B', 'C', 'D'], 1).centerBlasons).toHaveLength(3);
+  });
+
+  it('ne propose que des Villageois dotés d un pouvoir', () => {
+    for (const seed of [1, 2, 3, 42, 99]) {
+      for (const id of createGame(['A', 'B', 'C', 'D', 'E'], seed).centerBlasons) {
+        const role = ROLE_BY_ID[id];
+        expect(role!.camp).toBe('villageois');
+        expect(role!.power).toBe(true);
+      }
+    }
+  });
+
+  it('exclut Cupidon, le Marionnettiste, la Servante Dévouée et l Idiot du Village', () => {
+    const forbidden: RoleId[] = ['cupidon', 'marionnettiste', 'servante-devouee', 'idiot-du-village'];
+    for (const seed of [1, 5, 17, 256]) {
+      const pool = createGame(['A', 'B', 'C', 'D', 'E'], seed).centerBlasons;
+      for (const id of pool) expect(forbidden).not.toContain(id);
+    }
+  });
+
+  it('ne répète pas un même blason', () => {
+    for (const seed of [1, 2, 3]) {
+      const pool = createGame(['A', 'B', 'C', 'D', 'E'], seed).centerBlasons;
+      expect(new Set(pool).size).toBe(3);
+    }
+  });
+});
+
+describe("le Singe Savant inspecte les blasons un par un", () => {
+  it('rend le vrai rôle du joueur inspecté', () => {
+    const game = createGame(['V0', 'V1', 'Loup', 'V2'], 7, [
+      'simple-villageois', 'voyante', 'loup-garou', 'singe-savant',
+    ]);
+    const result = monkeyInspect(game, 'V1');
+    expect(result.role).toBe('voyante');
+    expect(result.wolf).toBe(false);
+  });
+
+  it('laisse le Villageois inspecté vivant, et le Singe continue', () => {
+    const game = createGame(['V0', 'V1', 'Loup', 'V2'], 7, [
+      'simple-villageois', 'voyante', 'loup-garou', 'singe-savant',
+    ]);
+    const result = monkeyInspect(game, 'V1');
+    expect(result.game.players.find((p) => p.name === 'V1')!.alive).toBe(true);
+    expect(result.over).toBe(false);
+  });
+
+  it('élimine le Singe Savant sil tombe sur un Loup-Garou', () => {
+    const game = createGame(['V0', 'Loup', 'V2', 'Singe'], 11, [
+      'simple-villageois', 'loup-garou', 'simple-villageois', 'singe-savant',
+    ]);
+    const result = monkeyInspect(game, 'Loup');
+    expect(result.wolf).toBe(true);
+    expect(result.over).toBe(true);
+    expect(result.game.players.find((p) => p.name === 'Singe')!.alive).toBe(false);
+  });
+
+  it('marque son pouvoir comme utilisé', () => {
+    const game = createGame(['V0', 'V1', 'Loup', 'V2'], 7, [
+      'simple-villageois', 'voyante', 'loup-garou', 'singe-savant',
+    ]);
+    expect(monkeyInspect(game, 'V1').game.usedPowers).toContain('singe-savant');
+  });
+});
+
+describe('le Chasseur sort son fusil', () => {
+  const HUNT: RoleId[] = ['simple-villageois', 'chasseur', 'loup-garou', 'simple-villageois', 'simple-villageois'];
+
+  it('élimine la cible visée', () => {
+    const game = createGame(['A', 'B', 'C', 'D', 'E'], 3, HUNT);
+    const shot = chasseurShot(game, 'C');
+    expect(shot.players.find((p) => p.name === 'C')!.alive).toBe(false);
+  });
+
+  it('marque son pouvoir comme utilisé', () => {
+    const game = createGame(['A', 'B', 'C', 'D', 'E'], 3, HUNT);
+    expect(chasseurShot(game, 'C').usedPowers).toContain('chasseur');
+  });
+
+  it('ne tue pas la marionnette deux fois', () => {
+    const crew: RoleId[] = [
+      'loup-garou', 'marionnettiste', 'simple-villageois', 'simple-villageois', 'simple-villageois',
+    ];
+    const game = createGame(['A', 'marionnettiste', 'C', 'D', 'E'], 3, crew);
+    const once = chasseurShot(game, 'marionnettiste');
+    expect(once.players.find((p) => p.name === 'marionnettiste')!.alive).toBe(true);
   });
 });
