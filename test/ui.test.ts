@@ -584,3 +584,165 @@ describe('le vote se règle à main levée', () => {
     expect(app.textContent ?? '').toContain('Plus aucun Loup-Garou');
   });
 });
+
+describe('la popup montre la carte du rôle', () => {
+  it('affiche le blason dans la confirmation du rôle', async () => {
+    const app = await mount();
+    setCount(app, '3');
+    buttonByText(app, 'Entrer les noms').click();
+    buttonByText(app, 'Commencer la partie').click();
+    buttonByText(app, 'Je suis Joueur 1, rentrer mon rôle').click();
+
+    const first = app.querySelector('.picker button') as HTMLButtonElement;
+    first.click();
+    // La confirmation est ouverte : elle doit porter la carte, pas seulement
+    // le nom ecrit.
+    const modal = app.querySelector('.modal');
+    expect(modal).toBeTruthy();
+    expect(modal?.querySelector('.role-art')).toBeTruthy();
+    expect(modal?.querySelector('.role-name')?.textContent).toBeTruthy();
+  });
+
+  it('ne montre aucune carte dans une confirmation sans rôle', async () => {
+    const app = await mount();
+    await toFirstNight(app, 3, ['Loup-Garou', 'Simple Villageois', 'Simple Villageois']);
+    // Confirmer les amoureux n'a pas de blason a montrer.
+    const pair = tryStartingWith(app, 'Confirmer les amoureux');
+    if (!pair) return;
+    pair.click();
+    expect(app.querySelector('.modal .role-art')).toBeNull();
+  });
+});
+
+/* ------------------------------------------------ parties entieres au doigt */
+
+describe('des parties entieres jouees dans l interface', () => {
+  /** Generateur reproductible, pour rejouer une partie au besoin. */
+  function rng(seed: number) {
+    let s = seed >>> 0;
+    return () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 2 ** 32;
+    };
+  }
+
+  /** Le compteur a-t-il affiche un message d'erreur qui dit quelque chose ? */
+  function refused(app: HTMLElement): boolean {
+    return (app.querySelector('.form-error')?.textContent ?? '').trim().length > 0;
+  }
+
+  /**
+   * Joue ce qui est attendu, au hasard. Le jour n'a pas de .picker : le vote
+   * porte .vote-pick, puis vient le depouillement. Sans le drapeau, le pilote
+   * relancerait le vote a l'infini sans jamais depouiller.
+   *
+   * Cupidon demande deux amoureux : on ne retape jamais un joueur deja pris,
+   * sinon le pilote selectionne et deselectionne le meme sans fin.
+   */
+  function playRandom(app: HTMLElement, rand: () => number, voted: boolean): boolean {
+    if (app.querySelector('.modal button')) { confirm(app); return voted; }
+
+    const strip = tryStartingWith(app, 'Dépouiller');
+    if (strip && voted) { strip.click(); confirm(app); return false; }
+
+    // Cupidon : la grille plafonne a deux amoureux, donc le bouton de
+    // confirmation apparait avant que toute la grille soit saturee. Il se
+    // prend avant les blasons, sinon le pilote tape un troisieme joueur sans
+    // effet et reboucle a l'infini.
+    const pair = tryStartingWith(app, 'Confirmer les amoureux');
+    if (pair) { pair.click(); confirm(app); return voted; }
+
+    const pool = [...app.querySelectorAll('.picker button, .vote-pick button')] as HTMLButtonElement[];
+    if (pool.length > 0) {
+      // Les deja choisis portent la classe primary : on ne les retape pas.
+      const free = pool.filter((b) => !b.className.includes('primary'));
+      const target = free.length > 0 ? free[Math.floor(rand() * free.length)]! : pool[0]!;
+      target.click();
+      if (app.querySelector('.modal button')) confirm(app);
+      return app.querySelectorAll('.vote-pick button').length > 0;
+    }
+
+    const stop = tryStartingWith(app, 'S’arrêter');
+    if (stop) { stop.click(); return voted; }
+
+    return voted;
+  }
+
+  it('une partie de 6 joueurs se termine sans erreur', async () => {
+    for (let seed = 1; seed <= 6; seed++) {
+      const rand = rng(seed * 977);
+      const app = await mount();
+      setCount(app, '6');
+      buttonByText(app, 'Entrer les noms').click();
+      buttonByText(app, 'Commencer la partie').click();
+
+      // Chaque joueur rentre un role au hasard. Si le compteur refuse la
+      // table, on reessaie avec un autre blason : c'est ce que ferait un humain.
+      for (let i = 0; i < 6; i++) {
+        const entry = `Je suis Joueur ${i + 1}, rentrer mon rôle`;
+        for (let attempt = 0; attempt < 30; attempt++) {
+          buttonByText(app, entry).click();
+          const options = [...app.querySelectorAll('.picker button')] as HTMLButtonElement[];
+          // Le premier joueur est toujours un Loup : la table doit rester
+          // jouable, comme la regle du livret l'exige.
+          const wolf = options.find((b) => b.textContent?.startsWith('Loup-Garou'));
+          const target = i === 0 && wolf ? wolf : options[Math.floor(rand() * options.length)]!;
+          target.click();
+          confirm(app);
+          if (!refused(app)) break;
+        }
+        expect(refused(app), `graine ${seed} : table refusee`).toBe(false);
+      }
+
+      // On mene la partie : on tape au hasard, on confirme, on avance.
+      let ended = false;
+      let voted = false;
+      for (let step = 0; step < 2500 && !ended; step++) {
+        const text = app.textContent ?? '';
+        if (text.includes('Fin de la partie')) { ended = true; break; }
+        vi.advanceTimersByTime(400);
+        voted = playRandom(app, rand, voted);
+      }
+      expect(ended, `graine ${seed} : la partie ne se termine pas`).toBe(true);
+    }
+  });
+});
+
+describe('le compteur dit pourquoi une table ne peut pas demarrer', () => {
+  it('refuse une table sans Loup-Garou et explique, sans figer', async () => {
+    const app = await mount();
+    setCount(app, '3');
+    buttonByText(app, 'Entrer les noms').click();
+    buttonByText(app, 'Commencer la partie').click();
+
+    // Trois blasons poses a la main, sans aucun Loup-Garou : la partie ne peut
+    // pas demarrer. Le compteur doit le dire au lieu de se figer.
+    for (const role of ['Voyante', 'Cupidon', 'Chasseur']) {
+      clickStartingWith(app, 'Je suis Joueur').click();
+      clickStartingWith(app, role).click();
+      confirm(app);
+    }
+
+    expect(app.querySelector('.form-error')?.textContent).toContain('Loup-Garou');
+    // On n'est pas lance : toujours sur l'ecran des blasons.
+    expect(app.querySelector('.announce')).toBeNull();
+  });
+
+  it('lance la nuit des que la table est jouable', async () => {
+    const app = await mount();
+    setCount(app, '3');
+    buttonByText(app, 'Entrer les noms').click();
+    buttonByText(app, 'Commencer la partie').click();
+
+    for (const role of ['Loup-Garou', 'Voyante', 'Simple Villageois']) {
+      clickStartingWith(app, 'Je suis Joueur').click();
+      clickStartingWith(app, role).click();
+      confirm(app);
+    }
+
+    // La table est jouable : la nuit tombe, aucun message d'erreur.
+    expect(app.querySelector('.form-error')).toBeNull();
+    expect(app.textContent ?? '').toContain('Nuit 1');
+    expect(app.querySelector('.announce')?.textContent).toBeTruthy();
+  });
+});

@@ -170,3 +170,61 @@ deja pris : le Comedien peut incarner le blason du Singe Savant, qui ne se
 reveille donc pas. C'est la regle, pas un bug.
 
 179 tests, sept fichiers.
+
+## Parties en autonomie, carte du rôle dans la popup
+
+### La carte dans la confirmation
+
+`Confirm` porte un `card?: HTMLElement`. `ask(text, yes, card?)` le transmet, et
+`confirmDialog()` l'affiche au-dessus du texte. La distribution du rôle passe
+`roleCard(entry.id)` : on voit le blason avant d'endosser, sans quitter la
+popup. `exactOptionalPropertyTypes` impose de ne pas écrire `card: undefined` ;
+`ask` construit l'objet conditionnellement.
+
+CSS : `.modal .role-art` passe a 4,5 rem, le nom a 1,05 rem.
+
+### Deux harnais de parties autonomes
+
+`test/autoplay.test.ts` joue dans le moteur, du 3 au 28 joueurs, graines fixes,
+générateur pseudoaléraire reproductible. La table respecte la capacité de la
+boîte (uniques au plus une fois). Le plafond de nuits suit la taille : 12 pour
+une petite table, `count` pour une grande. Sur 28 joueurs, le jeu au hasard peut
+durer ; ce qui compte est la progression, pas la victoire.
+
+`test/ui.test.ts` conduit de vraies parties dans le DOM. Le pilote
+`playRandom(app, rand, voted)` :
+
+1. confirme une popup ouverte ;
+2. dépouille, seulement si un vote a déjà été noté (`voted`) ;
+3. prend « Confirmer les amoureux » avant la grille — Cupidon plafonne à deux,
+   donc taper un troisième joueur ne fait rien et le pilote rebouclerait ;
+4. tape un blason non `primary`, pour ne pas désélectionner ce qui est pris ;
+5. sinon « Confirmer les amoureux », sinon « S'arrêter ».
+
+Sans le drapeau `voted`, les boutons `.vote-pick` restant à l'écran empêchaient
+d'atteindre « Dépouiller » : le pilote votait à l'infini.
+
+### Trois défauts réels, attrapés par ces parties
+
+**Un rôle mort se réveillait.** `nightSteps` testait `hasRole`, qui regarde la
+carte, pas le joueur. La Voyante tuée restait appelée toute la nuit, et le
+compteur la cherchait. Corrigé par `hasAliveRole`, appliqué aux neuf rôles à
+pouvoir. Les Loups-Garous restent dans la séquence : la nuit tombe quand même.
+
+**Le compteur se figeait sans un mot.** Poser six blasons sans Loup-Garou, puis
+confirmer : `createGame` refusait, l'exception mourait dans jsdom, et l'écran
+restait sur le dernier blason. Rien n'était dit. Corrigé par `tableProblem`
+(`src/core/deal.ts`), qui renvoie une phrase ou `null`, appelée avant
+`createGame`. Le message part dans `.form-error`, rendu hors du panneau
+`roleOpen` pour rester visible. Tant qu'il reste des places, aucune conclusion
+n'est tirée : un Loup pourra encore être posé.
+
+**La voix repartait à chaque tape.** Déjà corrigé au tour précédent, mais la
+cause mérite d'être écrite : `renderNuit` appelait `announce()` à chaque rendu.
+`state.spoken` porte la clé de la dernière annonce dite.
+
+### Untested, à faire
+
+Le jour n'est pas encore conduit jusqu'au second vote du Juge Bègue, la Servante
+Dévouée n'a pas de place dans la séquence, le Marionnettiste n'apparaît pas, et
+les grâces de l'Idiot du Village ne sont pas touchées.

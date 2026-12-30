@@ -16,6 +16,7 @@ import {
   colosseRetaliate,
   chasseurShot,
   setMonkeyUsed,
+  killPlayer,
 } from '../src/core/engine';
 
 /** Distribution forcée : 8 joueurs, 3 Loups-Garou, majoritaire villageoise. */
@@ -408,5 +409,44 @@ describe('le Chasseur sort son fusil', () => {
     const game = createGame(['A', 'marionnettiste', 'C', 'D', 'E'], 3, crew);
     const once = chasseurShot(game, 'marionnettiste');
     expect(once.players.find((p) => p.name === 'marionnettiste')!.alive).toBe(true);
+  });
+});
+
+describe('un rôle mort ne se réveille pas', () => {
+  const DEATH: RoleId[] = ['voyante', 'sorciere', 'cupidon', 'comedien', 'chasseur'];
+
+  /** Table complète : un rôle imposé, des loups, puis des villageois. */
+  function withUnique(id: RoleId, count = 8): RoleId[] {
+    const roles: RoleId[] = [id, 'loup-garou', 'loup-garou'];
+    while (roles.length < count) roles.push('simple-villageois');
+    return roles;
+  }
+
+  it('ne liste plus un rôle dont le joueur est mort', () => {
+    for (const id of DEATH) {
+      const g = game(undefined, withUnique(id));
+      const victim = g.players.find((p) => p.role === id)!;
+      const dead = killPlayer(g, victim.name);
+      expect(dead.players.find((p) => p.name === victim.name)!.alive).toBe(false);
+      expect(nightSteps(dead), `le rôle ${id} mort est encore appelé`).not.toContain(id);
+    }
+  });
+
+  it('garde les Loups-Garous même si tous sont morts', () => {
+    // Le réveil des loups reste dans la séquence : c'est la nuit qui tombe.
+    const g = game();
+    const wolves = g.players.filter((p) => p.role === 'loup-garou');
+    let dead = g;
+    for (const w of wolves) dead = killPlayer(dead, w.name);
+    expect(nightSteps(dead)).toContain('loups-garous');
+  });
+
+  it('ne réveille pas la Voyante tuée la nuit précédente', () => {
+    const g = game();
+    const seer = g.players.find((p) => p.role === 'voyante');
+    if (!seer) return;
+    const dead = killPlayer(g, seer.name);
+    const resolved = resolveNight(startNextNight(dead));
+    expect(nightSteps(resolved)).not.toContain('voyante');
   });
 });

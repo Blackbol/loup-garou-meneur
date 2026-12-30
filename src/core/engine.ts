@@ -161,6 +161,14 @@ function hasRole(game: Game, id: RoleId): boolean {
 }
 
 /**
+ * Un rôle n'appelle que son joueur vivant. Un mort ne se réveille plus, même
+ * si sa carte est encore dans la boîte : le compteur ne doit pas le chercher.
+ */
+function hasAliveRole(game: Game, id: RoleId): boolean {
+  return game.players.some((p) => p.alive && p.role === id);
+}
+
+/**
  * Étapes de la nuit, dans l'ordre du livret officiel :
  * préparation de la première nuit, puis Comédien, Singe Savant, Voyante,
  * Loups-Garous, Puissante Mère des Loups (deux premières nuits), Sorcière.
@@ -169,19 +177,19 @@ export function nightSteps(game: Game): NightStep[] {
   const steps: NightStep[] = [];
   const first = game.night.number === 1;
 
-  if (first && hasRole(game, 'cupidon')) steps.push('cupidon');
-  if (first && hasRole(game, 'colosse')) steps.push('colosse');
-  if (first && hasRole(game, 'montreur-d-ours')) steps.push('montreur-d-ours');
-  if (first && hasRole(game, 'juge-beugle')) steps.push('juge-beugle');
+  if (first && hasAliveRole(game, 'cupidon')) steps.push('cupidon');
+  if (first && hasAliveRole(game, 'colosse')) steps.push('colosse');
+  if (first && hasAliveRole(game, 'montreur-d-ours')) steps.push('montreur-d-ours');
+  if (first && hasAliveRole(game, 'juge-beugle')) steps.push('juge-beugle');
 
-  if (hasRole(game, 'comedien')) steps.push('comedien');
-  if (hasRole(game, 'singe-savant') && !game.usedPowers.includes('singe-savant')) {
+  if (hasAliveRole(game, 'comedien')) steps.push('comedien');
+  if (hasAliveRole(game, 'singe-savant') && !game.usedPowers.includes('singe-savant')) {
     steps.push('singe-savant');
   }
-  if (hasRole(game, 'voyante')) steps.push('voyante');
+  if (hasAliveRole(game, 'voyante')) steps.push('voyante');
   steps.push('loups-garous');
-  if (hasRole(game, 'puissante-mere-des-loups') && game.night.number <= 2) steps.push('mere-des-loups');
-  if (hasRole(game, 'sorciere')) steps.push('sorciere');
+  if (hasAliveRole(game, 'puissante-mere-des-loups') && game.night.number <= 2) steps.push('mere-des-loups');
+  if (hasAliveRole(game, 'sorciere')) steps.push('sorciere');
 
   return steps;
 }

@@ -73,15 +73,15 @@ Le matériel complet de l'Édition Spéciale 25 ans tient 28 blasons :
 ```bash
 npm install
 npm run dev        # serveur de développement
-npm test           # 188 tests
+npm test           # 207 tests
 npm run build      # tsc --noEmit puis vite build
 bash scripts/deploy.sh
 ```
 
 ## Tests
 
-Sept fichiers, 152 cas : rôles, distribution, moteur, narration, séquence,
-robustesse, interface.
+Huit fichiers, 207 cas : rôles, distribution, moteur, narration, séquence,
+robustesse, interface, parties autonomes.
 
 La suite de robustesse joue comme un casseur : tirage sur toute la plage,
 répartitions imposées impossibles, parties conduites jusqu'au bout, prénoms
@@ -94,3 +94,22 @@ Deux défauts réels y ont été attrapés et corrigés :
   une partie à moitié formée sur une charge tronquée.
 - Les appels d'action du moteur ignoraient la partie rendue : la victime des
   loups n'était jamais enregistrée, et la Sorcière ne guérissait pas.
+
+### Des parties jouées en autonomie
+
+Deux harnais tiennent la partie tout seuls, sans intervention humaine :
+
+- `test/autoplay.test.ts` joue des parties entières dans le moteur, du 3 au
+  28 joueurs, sur des graines fixes. Chaque partie doit aboutir ou progresser,
+  jamais se figer.
+- `test/ui.test.ts` conduit de vraies parties dans l'interface : on choisit les
+  blasons au hasard, on vote à main levée, jusqu'à « Fin de la partie ».
+
+Trois défauts réels sont sortis de ces parties et sont corrigés :
+
+- Un rôle mort se réveillait quand même : `nightSteps` regardait la carte, pas
+  le joueur. La Voyante tuée restait appelée toute la nuit.
+- Le compteur se figeait sans un mot sur une table impossible (aucun Loup-Garou
+  posé). `tableProblem` dit maintenant pourquoi, avant que `createGame` refuse.
+- La voix repartait à chaque tape, parce que `renderNuit` relançait
+  `announce()` à chaque rendu.

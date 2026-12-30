@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { RoleId } from '../src/core/types';
+import { tableProblem } from '../src/core/deal';
 import {
   dealRoles,
   countWolves,
@@ -216,5 +217,38 @@ describe('stock pour une saisie manuelle des roles', () => {
   it('ne propose jamais plus de blasons que la boite', () => {
     const total = stock([]).reduce((sum, s) => sum + s.left, 0);
     expect(total).toBe(28);
+  });
+});
+
+describe('une table impossible est refusee avant de lancer la nuit', () => {
+  it('dit pourquoi quand aucun Loup-Garou n a ete pose', () => {
+    // Six personnages uniques, aucun Loup : la partie ne peut pas demarrer.
+    const problem = tableProblem(
+      ['comedien', 'singe-savant', 'servante-devouee', 'bouc-emissaire', 'cupidon', 'puissante-mere-des-loups'],
+      6,
+    );
+    expect(problem).toContain('Loup-Garou');
+  });
+
+  it('dit quand le matériel ne contient pas assez de Loups', () => {
+    const roles: RoleId[] = Array.from({ length: 6 }, () => 'loup-garou' as RoleId);
+    expect(tableProblem(roles, 6)).toContain('5 Loups-Garous');
+  });
+
+  it('dit quand les Villageois ne sont plus majoritaires', () => {
+    // Cinq Loups pour six joueurs : la nuit les emporterait tout.
+    const roles: RoleId[] = ['loup-garou', 'loup-garou', 'loup-garou', 'loup-garou', 'loup-garou', 'voyante'];
+    expect(tableProblem(roles, 6)).toContain('majoritaires');
+  });
+
+  it('ne renvoie rien sur une table jouable', () => {
+    expect(tableProblem(['loup-garou', 'voyante', 'simple-villageois', 'simple-villageois'], 4)).toBeNull();
+  });
+
+  it('attend un Loup-Garou tant qu il reste des places a remplir', () => {
+    // On a deja pose deux personnages pour quatre places : un Loup doit
+    // rester possible.
+    const problem = tableProblem(['voyante', 'cupidon'], 4);
+    expect(problem).toBeNull();
   });
 });

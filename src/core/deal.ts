@@ -173,3 +173,38 @@ function capacityOf(id: RoleId): number | null {
   if (id === 'puissante-mere-des-loups') return 1;
   return null;
 }
+
+/**
+ * Ce qui empeche une table de demarrer, sans lever d'exception.
+ *
+ * Le compteur laisse le humain poser les blasons a la main : il peut donc
+ * construire une table impossible (aucun Loup, Loups trop nombreux, village
+ * non majoritaire). Mieux vaut le dire tout de suite que de figer l'ecran
+ * quand createGame refuse.
+ *
+ * Renvoie une phrase d'explication, ou null quand la table peut encore aller
+ * au bout.
+ */
+export function tableProblem(claimed: RoleId[], playerCount: number): string | null {
+  if (claimed.length > playerCount) {
+    return `Il y a plus de blasons poses que de joueurs : ${playerCount} maximum.`;
+  }
+
+  const wolves = countWolves(claimed);
+  if (wolves > MAX_LOUP_GAROU) {
+    return `Le matériel ne contient que ${MAX_LOUP_GAROU} Loups-Garous.`;
+  }
+  if (claimed.filter((r) => r === 'puissante-mere-des-loups').length > 1) {
+    return 'Il y a une seule Puissante Mère des Loups.';
+  }
+
+  // Tant qu'il reste des places a remplir, on ne peut rien conclure : un Loup
+  // pourra encore etre pose.
+  if (claimed.length < playerCount) return null;
+
+  if (wolves === 0) return 'La répartition doit contenir au moins un Loup-Garou.';
+  if (countWolfCamp(claimed) * 2 > playerCount) {
+    return 'Les Villageois doivent rester majoritaires.';
+  }
+  return null;
+}

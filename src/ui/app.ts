@@ -1,6 +1,6 @@
 import type { Game, RoleId } from '../core/types';
 import { ROLE_BY_ID } from '../core/roles';
-import { MIN_PLAYERS, MAX_PLAYERS, stock } from '../core/deal';
+import { MIN_PLAYERS, MAX_PLAYERS, stock, tableProblem } from '../core/deal';
 import {
   createGame,
   resolveNight,
@@ -35,6 +35,8 @@ type BeatPhase = 'annonce' | 'action' | 'attente';
 interface Confirm {
   text: string;
   yes: () => void;
+  /** Carte du rôle a montrer dans la popup, quand la question porte un rôle. */
+  card?: HTMLElement;
 }
 
 interface State {
@@ -60,6 +62,8 @@ interface State {
   timer: ReturnType<typeof setTimeout> | null;
   /** Clé de la dernière annonce prononcée : une même étape n'est pas redite. */
   spoken: string;
+  /** Ce qui empeche la table de demarrer, dit sur l'écran des blasons. */
+  tableError: string | null;
   /** Rôle touché sur l'écran de distribution, avant confirmation. */
   rolePick: RoleId | null;
   /** Condamne désigné à main levée ; vide quand le village ne condamne pas. */
@@ -87,6 +91,7 @@ const state: State = {
   timer: null,
   spoken: '',
   rolePick: null,
+  tableError: null,
   condemned: '',
   condemnedSet: false,
 };
@@ -176,8 +181,9 @@ function header(title: string, subtitle = ''): HTMLElement {
 }
 
 /** Fenêtre de confirmation : aucune action ne part sans un oui explicite. */
-function ask(text: string, yes: () => void) {
-  state.confirm = { text, yes };
+function ask(text: string, yes: () => void, card?: HTMLElement) {
+  // exactOptionalPropertyTypes : on n'ecrit pas card: undefined.
+  state.confirm = card ? { text, yes, card } : { text, yes };
   render();
 }
 
@@ -190,6 +196,9 @@ function confirmDialog(): HTMLElement {
   const c = state.confirm!;
   const veil = el('div', 'veil');
   const box = el('div', 'modal');
+  // Le blason du rôle, quand la question en porte un : on voit la carte avant
+  // de l'endosser, sans quitter la popup.
+  if (c.card) box.append(c.card);
   box.append(el('p', 'modal-text', c.text));
   const acts = el('div', 'actions');
   acts.append(
@@ -243,7 +252,7 @@ function renderAccueil(): HTMLElement {
   label.append(input);
   body.append(label);
 
-  if (state.message) body.append(el('p', 'form-error', state.message));
+  if (state.message.trim()) body.append(el('p', 'form-error', state.message));
 
   const acts = el('div', 'actions');
   acts.append(
@@ -333,9 +342,16 @@ function renderRole(): HTMLElement {
     el('p', 'lead', `Passez le téléphone à ${name}. Assurez-vous que personne d'autre ne regarde.`),
   );
   body.append(button(`Je suis ${name}, rentrer mon rôle`, () => {
+    state.tableError = null;
     state.roleOpen = true;
     render();
   }, 'primary'));
+
+  // Une table impossible ne peut pas demarrer : on dit pourquoi, en toutes
+  // lettres, plutot que de laisser l'ecran sans explication.
+  if (state.tableError) {
+    body.append(el('p', 'form-error', state.tableError));
+  }
 
   if (state.roleOpen) {
     const stockList = stock(state.claimed);
@@ -348,7 +364,18 @@ function renderRole(): HTMLElement {
         state.rolePick = entry.id;
         render();
         ask(`Confirmer : ${name} est ${role2.name} ?`, () => {
-          state.claimed.push(entry.id);
+          const next = [...state.claimed, entry.id];
+          // Une table impossible ne peut pas demarrer : on dit pourquoi, plutot
+          // que de laisser l'ecran fige sur le dernier blason pose.
+          const problem = tableProblem(next, state.names.length);
+          if (problem) {
+            state.tableError = problem;
+            state.roleOpen = false;
+            render();
+            return;
+          }
+          state.tableError = null;
+          state.claimed = next;
           state.roleOpen = false;
           state.roleIndex += 1;
           if (state.roleIndex >= state.names.length) {
@@ -360,7 +387,7 @@ function renderRole(): HTMLElement {
             startNight();
           }
           render();
-        });
+        }, roleCard(entry.id));
       }, 'ghost'));
     }
     body.append(el('p', 'note', 'Ce que la boîte contient encore.'));

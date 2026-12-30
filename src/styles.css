@@ -534,6 +534,24 @@ body {
   line-height: 1.5;
 }
 
+/* La carte du rôle dans la popup : plus petite que sur l'écran, mais assez
+   grande pour se reconnaitre d'un coup d'oeil. */
+.modal .role-card {
+  margin: 0 0 0.75rem;
+}
+
+.modal .role-art {
+  width: 4.5rem;
+}
+
+.modal .role-card .role-name {
+  font-size: 1.05rem;
+}
+
+.modal .blurb {
+  font-size: 0.85rem;
+}
+
 /* ------------------------------------------------------- réplique du compteur */
 
 .announce {
