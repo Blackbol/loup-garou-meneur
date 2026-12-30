@@ -4,3 +4,6 @@ dev-dist/
 *.local
 .DS_Store
 # gh-pages est la branche publiée, pas une branche de travail.
+
+# etat d execution des commandes impeccable (live, shots)
+.impeccable/
