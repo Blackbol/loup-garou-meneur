@@ -1,9 +1,13 @@
 import type { RoleId } from './types';
 import { ROLE_BY_ID, isWolf } from './roles';
 
-/** Le livret couvre de 8 à 18 joueurs, hors meneur. */
-export const MIN_PLAYERS = 8;
-export const MAX_PLAYERS = 18;
+/**
+ * L'Édition Spéciale 25 ans contient 28 blasons : 5 Loups-Garous, 1 Puissante
+ * Mère des Loups, 14 personnages uniques et 8 Simples Villageois. Un blason par
+ * joueur, d'où 3 joueurs minimum (1 loup, 2 villageois) et 28 au maximum.
+ */
+export const MIN_PLAYERS = 3;
+export const MAX_PLAYERS = 28;
 
 /**
  * Personnages exclusifs au matériel : on ne peut pas en distribuer deux.
@@ -27,34 +31,31 @@ const UNIQUE_ROLES: RoleId[] = [
 ];
 
 const MAX_LOUP_GAROU = 5;
-
-/**
- * Le tableau du livret n'aligne jamais plus de cinq personnages à pouvoir :
- * le reste de la table est rempli de Simples Villageois.
- */
-const MAX_POWER_ROLES = 5;
+/** 8 Simples Villageois dans la boîte. */
+const MAX_SIMPLES = 8;
+/** 14 personnages uniques dans la boîte. */
+const MAX_UNIQUE = 14;
+/** Le tableau du livret n'aligne pas plus de cinq personnages à pouvoir. */
+const TABLE_POWER_ROLES = 5;
 
 /**
  * Nombre de Loups-Garou d'après le tableau de répartition du livret officiel
- * (scénario 1, « La doublure du Marionnettiste »).
- *
- * Le livret recommande les Villageois deux fois plus nombreux que les Loups,
- * mais précise qu'on ajoute des Loups quand le village compte beaucoup de rôles
- * dotés de pouvoirs. Les scénarios s'écartent donc volontairement du ratio.
+ * (scénario 1, « La doublure du Marionnettiste »). Les onze lignes du tableau,
+ * de 8 à 18 joueurs, se lisent toutes comme `ceil((n - 1) / 3,5)` borné à cinq ;
+ * la même formule prolonge la distribution au-delà de la table imprimée.
  */
-const WOLVES_BY_PLAYERS: Record<number, number> = {
-  8: 2,
-  9: 3,
-  10: 3,
-  11: 3,
-  12: 4,
-  13: 4,
-  14: 4,
-  15: 4,
-  16: 5,
-  17: 5,
-  18: 5,
-};
+export function wolfCount(playerCount: number): number {
+  const ratio = Math.ceil((playerCount - 1) / 3.5);
+  return Math.min(MAX_LOUP_GAROU, Math.max(1, ratio));
+}
+
+/**
+ * La Puissante Mère des Loups compte dans le camp des loups. On ne l'ajoute que
+ * si le village reste majoritaire derrière elle, ce qui exclut les petites parties.
+ */
+function includesPuissanteMere(playerCount: number): boolean {
+  return (wolfCount(playerCount) + 1) * 2 < playerCount;
+}
 
 /** Mélange de Fisher-Yates avec générateur seedé (mulberry32), pour les tests. */
 export function shuffle<T>(items: T[], seed: number): T[] {
@@ -84,10 +85,6 @@ export function countWolves(roles: RoleId[]): number {
 /** Nombre de joueurs du camp des loups, Puissante Mère comprise. */
 export function countWolfCamp(roles: RoleId[]): number {
   return roles.filter((r) => isWolf(r)).length;
-}
-
-export function wolfCount(playerCount: number): number {
-  return WOLVES_BY_PLAYERS[playerCount] ?? MAX_LOUP_GAROU;
 }
 
 function validate(playerCount: number): void {
@@ -135,15 +132,17 @@ export function dealRoles(playerCount: number, seed: number, forced?: RoleId[]):
     return forced.slice();
   }
 
-  const wolves = Math.min(wolfCount(playerCount), MAX_LOUP_GAROU);
+  const wolves = wolfCount(playerCount);
   const pool: RoleId[] = [];
 
   for (let i = 0; i < wolves; i++) pool.push('loup-garou');
-  pool.push('puissante-mere-des-loups');
+  if (includesPuissanteMere(playerCount)) pool.push('puissante-mere-des-loups');
 
-  // Personnages à pouvoir, mélangés puis limités à cinq, comme le tableau du livret.
-  const powers = shuffle(UNIQUE_ROLES, seed).slice(0, MAX_POWER_ROLES);
-  for (const id of powers) pool.push(id);
+  // Au moins cinq personnages à pouvoir, comme le tableau du livret ; au-delà,
+  // on en aligne davantage dès que les 8 Simples Villageois sont épuisés.
+  const rest = playerCount - pool.length;
+  const wanted = Math.min(rest, MAX_UNIQUE, Math.max(TABLE_POWER_ROLES, rest - MAX_SIMPLES));
+  for (const id of shuffle(UNIQUE_ROLES, seed).slice(0, wanted)) pool.push(id);
 
   // On complète avec des Simples Villageois.
   while (pool.length < playerCount) pool.push('simple-villageois');

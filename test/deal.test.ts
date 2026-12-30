@@ -9,14 +9,69 @@ const UNIQUE = new Set<RoleId>([
 ]);
 
 describe('bornes du jeu', () => {
-  it('accepte entre 8 et 18 joueurs hors meneur', () => {
-    expect(MIN_PLAYERS).toBe(8);
-    expect(MAX_PLAYERS).toBe(18);
+  it('accepte de 3 joueurs jusquau nombre de blasons de lÉdition Spéciale 25 ans', () => {
+    expect(MIN_PLAYERS).toBe(3);
+    expect(MAX_PLAYERS).toBe(28);
   });
 
   it('refuse un nombre de joueurs hors bornes', () => {
-    expect(() => dealRoles(7, 1)).toThrow();
-    expect(() => dealRoles(19, 1)).toThrow();
+    expect(() => dealRoles(2, 1)).toThrow();
+    expect(() => dealRoles(29, 1)).toThrow();
+    expect(() => dealRoles(0, 1)).toThrow();
+    expect(() => dealRoles(-5, 1)).toThrow();
+    expect(() => dealRoles(4.5, 1)).toThrow();
+    expect(() => dealRoles(NaN, 1)).toThrow();
+  });
+});
+
+describe('inventaire de lÉdition Spéciale 25 ans', () => {
+  it('ne distribue jamais plus de 5 Loups-Garou, 8 Simples ni 1 Puissante Mère', () => {
+    for (let n = MIN_PLAYERS; n <= MAX_PLAYERS; n++) {
+      const roles = dealRoles(n, n);
+      expect(countWolves(roles)).toBeLessThanOrEqual(5);
+      expect(roles.filter((r) => r === 'puissante-mere-des-loups')).toHaveLength(
+        roles.includes('puissante-mere-des-loups') ? 1 : 0,
+      );
+      expect(roles.filter((r) => r === 'simple-villageois').length).toBeLessThanOrEqual(8);
+    }
+  });
+
+  it('ne distribue jamais deux fois le même personnage à pouvoir', () => {
+    for (let n = MIN_PLAYERS; n <= MAX_PLAYERS; n++) {
+      const roles = dealRoles(n, n * 7);
+      const powers = roles.filter((r) => UNIQUE.has(r));
+      expect(new Set(powers).size).toBe(powers.length);
+      expect(powers.length).toBeLessThanOrEqual(14);
+    }
+  });
+
+  it('garde les Villageois en majorité sur toute la plage', () => {
+    for (let n = MIN_PLAYERS; n <= MAX_PLAYERS; n++) {
+      const roles = dealRoles(n, n);
+      expect(countWolfCamp(roles) * 2).toBeLessThanOrEqual(n);
+    }
+  });
+
+  it('suit le tableau officiel du livret pour 8 à 18 joueurs', () => {
+    const officiel: Record<number, number> = {
+      8: 2, 9: 3, 10: 3, 11: 3, 12: 4, 13: 4, 14: 4, 15: 4, 16: 5, 17: 5, 18: 5,
+    };
+    for (const [n, wolves] of Object.entries(officiel)) {
+      expect(countWolves(dealRoles(Number(n), Number(n)))).toBe(wolves);
+    }
+  });
+
+  it('extrapolle le même ratio au-delà de la table du livret', () => {
+    for (let n = 19; n <= MAX_PLAYERS; n++) {
+      expect(countWolves(dealRoles(n, n))).toBe(5);
+    }
+  });
+
+  it('joue une partie à 3 joueurs sans rendre le village incapable de gagner', () => {
+    const roles = dealRoles(3, 1);
+    expect(roles).toHaveLength(3);
+    expect(countWolves(roles)).toBe(1);
+    expect(countWolfCamp(roles) * 2).toBeLessThan(3);
   });
 });
 
@@ -28,11 +83,19 @@ describe('répartition des rôles', () => {
     }
   });
 
-  it('distribue toujours au moins un Loup-Garou et la Puissante Mère des Loups', () => {
+  it('distribue au moins un Loup-Garou, et la Puissante Mère dès que le village reste majoritaire', () => {
     for (let n = MIN_PLAYERS; n <= MAX_PLAYERS; n++) {
       const roles = dealRoles(n, 1);
       expect(roles.filter((r) => r === 'loup-garou').length).toBeGreaterThanOrEqual(1);
-      expect(roles.filter((r) => r === 'puissante-mere-des-loups')).toHaveLength(1);
+      const mere = roles.filter((r) => r === 'puissante-mere-des-loups');
+      expect(mere.length).toBeLessThanOrEqual(1);
+      if (mere.length === 1) expect(countWolfCamp(roles) * 2).toBeLessThan(n);
+    }
+  });
+
+  it('garde la Puissante Mère des Loups sur toute la table officielle du livret', () => {
+    for (let n = 8; n <= 18; n++) {
+      expect(dealRoles(n, 1).filter((r) => r === 'puissante-mere-des-loups')).toHaveLength(1);
     }
   });
 

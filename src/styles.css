@@ -155,6 +155,18 @@ body {
   max-width: 62ch;
 }
 
+/* Erreur de saisie : même emphase rouge que l'accent, jamais une alerte système. */
+.form-error {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--accent-surface);
+  color: var(--accent-ink);
+  font-size: 0.875rem;
+  max-width: 62ch;
+}
+
 .field-label {
   margin: 0;
   color: var(--fg-muted);

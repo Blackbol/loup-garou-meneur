@@ -25,6 +25,7 @@ interface State {
   screen: Screen;
   game: Game | null;
   names: string[];
+  playerCount: string;
   revealIndex: number;
   masked: boolean;
   vote: Record<string, string>;
@@ -35,11 +36,24 @@ const state: State = {
   screen: 'accueil',
   game: null,
   names: [],
+  playerCount: '9',
   revealIndex: 0,
   masked: true,
   vote: {},
   message: '',
 };
+
+/**
+ * Lecture stricte du nombre de joueurs : pas d'exposant, pas de virgule, pas de
+ * décimal. Un nombre illisible renvoie null plutôt qu'un NaN silencieux.
+ */
+export function parsePlayerCount(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d{1,3}$/.test(trimmed)) return null;
+  const n = Number(trimmed);
+  if (!Number.isInteger(n) || n < MIN_PLAYERS || n > MAX_PLAYERS) return null;
+  return n;
+}
 
 const speech: Speech = createSpeech();
 const root = document.querySelector<HTMLDivElement>('#app')!;
@@ -90,7 +104,7 @@ function renderAccueil(): HTMLElement {
   input.type = 'number';
   input.min = String(MIN_PLAYERS);
   input.max = String(MAX_PLAYERS);
-  input.value = '9';
+  input.value = state.playerCount;
   input.inputMode = 'numeric';
   card.append(label, input);
 
@@ -98,18 +112,23 @@ function renderAccueil(): HTMLElement {
   const actions = el('div', 'actions');
   actions.append(
     button('Entrer les noms', () => {
-      const n = Number(input.value);
-      if (n < MIN_PLAYERS || n > MAX_PLAYERS) {
-        state.message = `De ${MIN_PLAYERS} à ${MAX_PLAYERS} joueurs, hors meneur.`;
+      // On relit la valeur courante : si le rendu a eu lieu entre-temps, la saisie
+      // n'est pas perdue et ne retombe pas sur la valeur par défaut.
+      state.playerCount = input.value;
+      const n = parsePlayerCount(input.value);
+      if (n === null) {
+        state.message = `Saisissez un nombre entier de ${MIN_PLAYERS} à ${MAX_PLAYERS} joueurs, meneur compris.`;
         render();
         return;
       }
+      state.message = '';
       state.names = Array.from({ length: n }, (_, i) => `Joueur ${i + 1}`);
       state.screen = 'noms';
       render();
     }, 'primary'),
   );
   card.append(actions);
+  if (state.message) card.append(el('p', 'form-error', state.message));
   wrap.append(card);
 
   if (saved) {
