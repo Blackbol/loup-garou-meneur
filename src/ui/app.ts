@@ -16,13 +16,22 @@ import {
   checkVictory,
 } from '../core/engine';
 import { nightAnnouncements, dayAnnouncements, victoryAnnouncement } from '../core/narration';
+import { autoNight } from '../core/auto';
 import { createSpeech, speakLines, type Speech } from '../speech';
 import { saveGame, loadGame, clearGame } from '../storage';
 
 type Screen = 'accueil' | 'noms' | 'reveal' | 'nuit' | 'jour' | 'fin';
 
+/**
+ * « auto » : le compteur mene la partie tout seul, les joueurs ne touchent le
+ * téléphone que pour leur blason puis pour voter. « meneur » : un humain appelle
+ * chaque personnage, comme au livret.
+ */
+type Mode = 'auto' | 'meneur';
+
 interface State {
   screen: Screen;
+  mode: Mode;
   game: Game | null;
   names: string[];
   playerCount: string;
@@ -30,10 +39,13 @@ interface State {
   masked: boolean;
   vote: Record<string, string>;
   message: string;
+  /** Nuit déjà jouée en mode autonome, pour ne pas la rejouer à chaque rendu. */
+  autoRun: { spoken: string[]; victims: string[] } | null;
 }
 
 const state: State = {
   screen: 'accueil',
+  mode: 'auto',
   game: null,
   names: [],
   playerCount: '9',
@@ -41,6 +53,7 @@ const state: State = {
   masked: true,
   vote: {},
   message: '',
+  autoRun: null,
 };
 
 /**
@@ -108,6 +121,20 @@ function renderAccueil(): HTMLElement {
   input.inputMode = 'numeric';
   card.append(label, input);
 
+  const modeLabel = el('p', 'field-label', 'Qui mène la partie ?');
+  const modes = el('div', 'picker');
+  modes.append(
+    button('Le compteur, tout seul', () => {
+      state.mode = 'auto';
+      render();
+    }, state.mode === 'auto' ? 'primary' : 'ghost'),
+    button('Un meneur, pas à pas', () => {
+      state.mode = 'meneur';
+      render();
+    }, state.mode === 'meneur' ? 'primary' : 'ghost'),
+  );
+  card.append(modeLabel, modes);
+
   const saved = loadGame();
   const actions = el('div', 'actions');
   actions.append(
@@ -137,6 +164,7 @@ function renderAccueil(): HTMLElement {
     const acts = el('div', 'actions');
     acts.append(
       button('Reprendre', () => {
+        state.autoRun = null;
         state.game = saved;
         state.screen = saved.winner ? 'fin' : saved.phase === 'jour' ? 'jour' : 'nuit';
         render();
@@ -182,6 +210,7 @@ function renderNoms(): HTMLElement {
       state.names = inputs.map((inp, i) => inp.value.trim() || `Joueur ${i + 1}`);
       const seed = Math.floor(Math.random() * 2 ** 31);
       state.game = createGame(state.names, seed);
+      state.autoRun = null;
       state.screen = 'reveal';
       state.revealIndex = 0;
       state.masked = true;
@@ -189,6 +218,7 @@ function renderNoms(): HTMLElement {
       render();
     }, 'primary'),
     button('Retour', () => {
+      state.autoRun = null;
       state.screen = 'accueil';
       render();
     }),
@@ -232,6 +262,7 @@ function renderReveal(): HTMLElement {
         state.revealIndex += 1;
         if (state.revealIndex >= game.players.length) {
           state.game = { ...game, phase: 'nuit' };
+          state.autoRun = null;
           state.screen = 'nuit';
           announce(nightAnnouncements(game));
         }
@@ -247,7 +278,47 @@ function renderReveal(): HTMLElement {
 
 /* ---------------------------------------------------------------- nuit */
 
+/** Nuit jouée par le compteur : personne ne touche le téléphone. */
+function renderNuitAuto(): HTMLElement {
+  const wrap = el('main', 'screen');
+  const game = state.game!;
+
+  wrap.append(header(`Nuit ${game.night.number}`, 'Le compteur mène la séquence'));
+
+  if (!state.autoRun) {
+    const run = autoNight(game, state.game!.players.length * 7919 + game.night.number);
+    state.game = run.game;
+    state.autoRun = { spoken: run.spoken, victims: run.game.day.nightVictims };
+    persist();
+    announce(run.spoken);
+  }
+
+  const card = el('section', 'card');
+  const list = el('ol', 'steps');
+  for (const line of state.autoRun.spoken) list.append(el('li', 'step', line));
+  card.append(list);
+
+  const actions = el('div', 'actions');
+  actions.append(
+    button('Redire la nuit', () => announce(state.autoRun!.spoken), 'ghost'),
+    button(
+      game.winner ? 'Voir le résultat' : 'Le village vote',
+      () => {
+        state.autoRun = null;
+        state.screen = game.winner ? 'fin' : 'jour';
+        announce(dayAnnouncements(state.game!));
+        render();
+      },
+      'primary',
+    ),
+  );
+  card.append(actions);
+  wrap.append(card);
+  return wrap;
+}
+
 function renderNuit(): HTMLElement {
+  if (state.mode === 'auto') return renderNuitAuto();
   const wrap = el('main', 'screen');
   const game = state.game!;
   const steps = nightSteps(game);
@@ -415,6 +486,7 @@ function renderJour(): HTMLElement {
         announce(victoryAnnouncement(winner));
       } else {
         state.game = startNextNight(state.game!);
+        state.autoRun = null;
         state.screen = 'nuit';
         announce(nightAnnouncements(state.game));
       }
@@ -463,6 +535,7 @@ function renderFin(): HTMLElement {
     button('Rejouer', () => {
       clearGame();
       state.game = null;
+      state.autoRun = null;
       state.screen = 'accueil';
       state.vote = {};
       render();

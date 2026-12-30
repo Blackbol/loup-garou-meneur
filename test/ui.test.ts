@@ -92,6 +92,50 @@ describe('lecture stricte du nombre de joueurs', () => {
   );
 });
 
+describe('mode autonome du compteur', () => {
+  /** Mène la partie jusqu'à la première nuit, sans meneur humain. */
+  async function toFirstNight(count: number): Promise<HTMLElement> {
+    const app = await mount();
+    countField(app).value = String(count);
+    buttonByText(app, 'Entrer les noms').click();
+    buttonByText(app, 'Distribuer les blasons').click();
+
+    for (let i = 0; i < count; i++) {
+      buttonByText(app, `Je suis Joueur ${i + 1}, révéler mon blason`).click();
+      buttonByText(app, 'C’est dit, masquer l’écran').click();
+    }
+    return app;
+  }
+
+  it('joue la nuit tout seul, sans aucun clic de meneur', async () => {
+    const app = await toFirstNight(9);
+
+    // On arrive sur la nuit : le compteur l'a déjà résolue au rendu.
+    expect(app.textContent).toContain('Nuit 1');
+    expect(app.textContent).toContain('Le village s’endort');
+
+    buttonByText(app, 'Le village vote').click();
+    expect(app.textContent).toContain('Jour 1');
+  });
+
+  it('ne rejoue pas la nuit à chaque rendu', async () => {
+    const app = await toFirstNight(9);
+    const first = app.querySelector('.steps')!.textContent;
+
+    buttonByText(app, 'Redire la nuit').click();
+    expect(app.querySelector('.steps')!.textContent).toBe(first);
+  });
+
+  it('laisse le choix « un meneur, pas à pas » intact', async () => {
+    const app = await mount();
+    buttonByText(app, 'Un meneur, pas à pas').click();
+    countField(app).value = '9';
+    buttonByText(app, 'Entrer les noms').click();
+
+    expect(app.querySelectorAll('.screen input')).toHaveLength(9);
+  });
+});
+
 describe('robustesse de lÉcran daccueil', () => {
   it('reste sur laccueil pour une saisie illisible, avec un message', async () => {
     const app = await mount();
