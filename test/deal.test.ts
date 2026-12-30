@@ -1,6 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import type { RoleId } from '../src/core/types';
-import { dealRoles, countWolves, countWolfCamp, MIN_PLAYERS, MAX_PLAYERS } from '../src/core/deal';
+import {
+  dealRoles,
+  countWolves,
+  countWolfCamp,
+  MIN_PLAYERS,
+  MAX_PLAYERS,
+  MAX_LOUP_GAROU,
+  MAX_SIMPLES,
+  stock,
+} from '../src/core/deal';
 
 const UNIQUE = new Set<RoleId>([
   'petite-fille', 'voyante', 'sorciere', 'cupidon', 'chasseur', 'montreur-d-ours',
@@ -173,5 +182,39 @@ describe('répartition des rôles', () => {
         'simple-villageois', 'simple-villageois', 'simple-villageois',
       ]),
     ).toThrow();
+  });
+});
+describe('stock pour une saisie manuelle des roles', () => {
+  it('propose chaque blason une seule fois au debut', () => {
+    const ids = stock([]).map((s) => s.id);
+    expect(ids).toContain('loup-garou');
+    expect(ids).toContain('voyante');
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('laisse cinq Loups-Garou et huit Simples Villageois', () => {
+    const start = stock([]);
+    expect(start.find((s) => s.id === 'loup-garou')!.left).toBe(MAX_LOUP_GAROU);
+    expect(start.find((s) => s.id === 'simple-villageois')!.left).toBe(MAX_SIMPLES);
+  });
+
+  it('fait disparaitre un personnage unique des que alguien est pris', () => {
+    const after = stock(['voyante']);
+    expect(after.some((s) => s.id === 'voyante')).toBe(false);
+    expect(after.some((s) => s.id === 'sorciere')).toBe(true);
+  });
+
+  it('refuse un sixieme Loup-Garou', () => {
+    const five = stock(['loup-garou', 'loup-garou', 'loup-garou', 'loup-garou', 'loup-garou']);
+    expect(five.find((s) => s.id === 'loup-garou')).toBeUndefined();
+  });
+
+  it('refuse deux Puissantes Meres', () => {
+    expect(stock(['puissante-mere-des-loups']).some((s) => s.id === 'puissante-mere-des-loups')).toBe(false);
+  });
+
+  it('ne propose jamais plus de blasons que la boite', () => {
+    const total = stock([]).reduce((sum, s) => sum + s.left, 0);
+    expect(total).toBe(28);
   });
 });

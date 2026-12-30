@@ -116,3 +116,22 @@ La verification visuelle par capture d'écran reste bloquée : aucun navigateur
 Chromium n'est installé sur cette machine, et les bibliothèques partagées que
 Chromium exige (`libnss3`, `libatk`, `libgbm`…) ne peuvent pas être ajoutées
 sans droits root.
+
+## Refonte : le compteur est maitre du jeu
+
+Un seul mode. Le compteur déroule les étapes une a une, attend le délai voulu,
+puis passe a la suite.
+
+- `src/core/sequence.ts` decrit la nuit et ses délais (3 s apres une annonce,
+  5 s apres une action).
+- Les joueurs rentrent leur rôle a la main, avec le stock de la boîte qui se
+  decremente (`stock` dans `src/core/deal.ts`).
+- Fenetres de confirmation avant chaque action.
+- `src/core/auto.ts` et son mode « meneur » sont supprimes.
+
+Deux défauts reels attrapés par les tests et corriges :
+
+- le moteur est immuable, et les appels d'action ignoraient la partie rendue ;
+- reprendre une partie ne relancait pas la sequence nocturne.
+
+152 tests, sept fichiers.

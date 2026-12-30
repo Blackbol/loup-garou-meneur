@@ -1,5 +1,5 @@
 import type { RoleId } from './types';
-import { ROLE_BY_ID, UNIQUE_ROLES, isWolf } from './roles';
+import { ROLES, ROLE_BY_ID, UNIQUE_ROLES, isWolf } from './roles';
 
 /**
  * L'Édition Spéciale 25 ans contient 28 blasons : 5 Loups-Garous, 1 Puissante
@@ -134,4 +134,42 @@ export function dealRoles(playerCount: number, seed: number, forced?: RoleId[]):
   while (pool.length < playerCount) pool.push('simple-villageois');
 
   return shuffle(pool, seed ^ 0x9e3779b9);
+}
+/** Un blason et le nombre d'exemplaires encore disponibles. */
+export interface Stock {
+  id: RoleId;
+  left: number;
+}
+
+/**
+ * Ce qui reste a distribuer, blason par blason.
+ *
+ * Les joueurs rentrent leur rôle à la main : le compteur ne distribue pas au
+ * hasard, il se contente de suivre ce qui a déjà été pris et de refuser ce que
+ * la boîte ne contient plus.
+ */
+export function stock(claimed: RoleId[]): Stock[] {
+  const taken = new Map<RoleId, number>();
+  for (const id of claimed) taken.set(id, (taken.get(id) ?? 0) + 1);
+
+  const out: Stock[] = [];
+  for (const role of ROLES) {
+    const used = taken.get(role.id) ?? 0;
+    const cap = capacityOf(role.id);
+    if (cap === null) {
+      // Personnages uniques : un seul exemplaire dans la boîte.
+      if (used === 0) out.push({ id: role.id, left: 1 });
+      continue;
+    }
+    if (used < cap) out.push({ id: role.id, left: cap - used });
+  }
+  return out;
+}
+
+/** Nombre d'exemplaires d'un blason dans la boîte, ou null si unique. */
+function capacityOf(id: RoleId): number | null {
+  if (id === 'loup-garou') return MAX_LOUP_GAROU;
+  if (id === 'simple-villageois') return MAX_SIMPLES;
+  if (id === 'puissante-mere-des-loups') return 1;
+  return null;
 }

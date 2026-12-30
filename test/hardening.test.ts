@@ -10,8 +10,14 @@ import {
   MAX_SIMPLES,
   MAX_UNIQUE,
 } from '../src/core/deal';
-import { createGame, resolveVote, checkVictory, activeRole } from '../src/core/engine';
-import { autoNight } from '../src/core/auto';
+import {
+  createGame,
+  resolveVote,
+  checkVictory,
+  activeRole,
+  setWolfTarget,
+  resolveNight,
+} from '../src/core/engine';
 import { ROLE_BY_ID, isWolf, UNIQUE_ROLES } from '../src/core/roles';
 import { loadGame, saveGame, clearGame } from '../src/storage';
 import type { Game, RoleId } from '../src/core/types';
@@ -119,6 +125,16 @@ describe('repartitions imposées impossibles', () => {
   });
 });
 
+/** Une nuit jouee à la main : les loups mordre, puis lordre du jour. */
+function playNight(game: Game, seed: number): Game {
+  const prey = game.players.filter((p) => p.alive && !isWolf(p.role));
+  if (prey.length > 0) {
+    const safe = Number.isFinite(seed) ? Math.abs(Math.trunc(seed)) : 0;
+    game = setWolfTarget(game, prey[safe % prey.length]!.name);
+  }
+  return resolveNight(game);
+}
+
 describe('parties conduites jusqu au bout', () => {
   it('ne casse jamais sur une partie complete jouee au hasard', () => {
     for (let n = 5; n <= 20; n += 3) {
@@ -127,7 +143,7 @@ describe('parties conduites jusqu au bout', () => {
         let guard = 0;
         while (!game.winner && guard < 30) {
           guard += 1;
-          game = autoNight(game, seed + game.night.number).game;
+          game = playNight(game, seed + game.night.number);
           if (game.winner) break;
 
           const alive = game.players.filter((p) => p.alive);
@@ -153,14 +169,14 @@ describe('parties conduites jusqu au bout', () => {
   it('survit a des prenoms identiques', () => {
     const game = createGame(['A', 'A', 'A', 'A'], 3);
     expect(game.players).toHaveLength(4);
-    expect(autoNight(game, 11).game.phase).toBe('jour');
+    expect(playNight(game, 11).phase).toBe('jour');
   });
 
   it('tient avec des graines pathologiques', () => {
     for (const seed of [0, -1, 2 ** 32 - 1, 2 ** 32, 1.5, NaN]) {
       const game = createGame(names(9), seed);
       expect(countWolves(game.players.map((p) => p.role))).toBeGreaterThanOrEqual(1);
-      expect(autoNight(game, seed).game.phase).toBe('jour');
+      expect(playNight(game, seed).phase).toBe('jour');
     }
   });
 
@@ -169,7 +185,7 @@ describe('parties conduites jusqu au bout', () => {
     for (const p of game.players.filter((x) => !isWolf(x.role))) {
       game = { ...game, players: game.players.map((x) => (x.name === p.name ? { ...x, alive: false } : x)) };
     }
-    expect(autoNight(game, 4).game.phase).toBe('jour');
+    expect(playNight(game, 4).phase).toBe('jour');
   });
 });
 
