@@ -216,6 +216,27 @@ export const ROLE_BY_ID: Record<RoleId, Role> = Object.fromEntries(
   ROLES.map((r) => [r.id, r]),
 ) as Record<RoleId, Role>;
 
+/**
+ * Personnages exclusifs au materiel : on ne peut pas en distribuer deux.
+ * Les 5 Loups-Garou et les 8 Simples Villageois sont des exemplaires multiples.
+ */
+export const UNIQUE_ROLES: RoleId[] = [
+  'petite-fille',
+  'voyante',
+  'sorciere',
+  'cupidon',
+  'chasseur',
+  'montreur-d-ours',
+  'idiot-du-village',
+  'juge-beugle',
+  'comedien',
+  'servante-devouee',
+  'bouc-emissaire',
+  'marionnettiste',
+  'singe-savant',
+  'colosse',
+];
+
 export const LOUP_GAROU_ID: RoleId = 'loup-garou';
 export const PULISSANTE_MERE_ID: RoleId = 'puissante-mere-des-loups';
 export const SIMPLE_VILLAGEOIS_ID: RoleId = 'simple-villageois';

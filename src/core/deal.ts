@@ -1,5 +1,5 @@
 import type { RoleId } from './types';
-import { ROLE_BY_ID, isWolf } from './roles';
+import { ROLE_BY_ID, UNIQUE_ROLES, isWolf } from './roles';
 
 /**
  * L'Édition Spéciale 25 ans contient 28 blasons : 5 Loups-Garous, 1 Puissante
@@ -13,28 +13,14 @@ export const MAX_PLAYERS = 28;
  * Personnages exclusifs au matériel : on ne peut pas en distribuer deux.
  * Les 5 Loups-Garou et les 8 Simples Villageois sont des exemplaires multiples.
  */
-const UNIQUE_ROLES: RoleId[] = [
-  'petite-fille',
-  'voyante',
-  'sorciere',
-  'cupidon',
-  'chasseur',
-  'montreur-d-ours',
-  'idiot-du-village',
-  'juge-beugle',
-  'comedien',
-  'servante-devouee',
-  'bouc-emissaire',
-  'marionnettiste',
-  'singe-savant',
-  'colosse',
-];
 
-const MAX_LOUP_GAROU = 5;
+
+/** 5 Loups-Garou dans la boîte. */
+export const MAX_LOUP_GAROU = 5;
 /** 8 Simples Villageois dans la boîte. */
-const MAX_SIMPLES = 8;
+export const MAX_SIMPLES = 8;
 /** 14 personnages uniques dans la boîte. */
-const MAX_UNIQUE = 14;
+export const MAX_UNIQUE = 14;
 /** Le tableau du livret n'aligne pas plus de cinq personnages à pouvoir. */
 const TABLE_POWER_ROLES = 5;
 

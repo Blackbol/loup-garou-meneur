@@ -1,4 +1,5 @@
-import type { Game } from './core/types';
+import type { Game, Player, RoleId } from './core/types';
+import { ROLE_BY_ID } from './core/roles';
 
 /**
  * Persistance locale : une partie survit au rechargement du téléphone.
@@ -32,14 +33,40 @@ export function saveGame(game: Game): void {
   }
 }
 
+/**
+ * Une charge utile relue depuis le téléphone peut avoir été éditee a la main,
+ * tronquee par le quota, ou produite par une version precedente. On ne rend la
+ * partie que si elle rejoue vraiment : un joueur sans role ferait planer
+ * l'ecran au rendu suivant.
+ */
+function isPlayer(value: unknown): value is Player {
+  if (typeof value !== 'object' || value === null) return false;
+  const p = value as Record<string, unknown>;
+  if (typeof p.name !== 'string' || p.name.trim().length === 0) return false;
+  if (typeof p.role !== 'string' || !ROLE_BY_ID[p.role as RoleId]) return false;
+  if (typeof p.effectiveRole !== 'string' || !ROLE_BY_ID[p.effectiveRole as RoleId]) return false;
+  return typeof p.alive === 'boolean';
+}
+
+function isGame(value: unknown): value is Game {
+  if (typeof value !== 'object' || value === null) return false;
+  const g = value as Partial<Game>;
+  if (!Array.isArray(g.players) || g.players.length === 0) return false;
+  if (!g.players.every(isPlayer)) return false;
+  if (typeof g.night?.number !== 'number' || !Number.isInteger(g.night.number)) return false;
+  if (g.phase !== 'reveal' && g.phase !== 'nuit' && g.phase !== 'jour') return false;
+  if (!Array.isArray(g.day?.nightVictims)) return false;
+  return true;
+}
+
 export function loadGame(): Game | null {
   const s = local();
   if (!s) return null;
   try {
     const raw = s.getItem(KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Game;
-    if (!Array.isArray(parsed.players) || parsed.players.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isGame(parsed)) return null;
     return parsed;
   } catch {
     return null;
