@@ -93,18 +93,16 @@ export function dayAnnouncements(game: Game): string[] {
     lines.push('Personne n’a été tué cette nuit.');
   } else {
     const named = victims.join(', ');
-    lines.push(`Les Loups-Garous se sont nourris cette nuit : ${named}. Ils révèlent leur blason.`);
+    lines.push(`Les Loups-Garous se sont nourris cette nuit : ${named}. Chaque joueur mort révèle son blason.`);
   }
 
   if (game.day.bearGrowled) {
     lines.push('Le Montreur d’Ours grogne : un Loup-Garou vit près de lui.');
   }
 
-  lines.push('Le conseil du village commence. Chaque joueur peut défendre son point de vue.');
-  lines.push('Le vote du village est déclenché.');
-  lines.push(
-    'À mon signal, chaque joueur pointe le doigt vers le joueur qu’il souhaite éliminer.',
-  );
+  // Le conseil s'ouvre et c'est tout. Le vote se voit a l'ecran : le compteur
+  // affiche la grille, nulle besoin de la dire.
+  lines.push('Le conseil du village commence.');
 
   return lines;
 }

@@ -81,9 +81,21 @@ describe('annonces du jour', () => {
     expect(dayAnnouncements(game).join(' ')).toMatch(/ours/i);
   });
 
-  it('annonce le vote du village', () => {
-    const text = dayAnnouncements(g()).join(' ');
-    expect(text).toMatch(/vote/i);
+  it('nenoie pas le matin du village', () => {
+    const game = resolveNight(setWolfTarget(g(), 'E'));
+    const text = dayAnnouncements(game).join(' ');
+    // Le vote se voit a l'ecran : la replique n'a pas a le dire. Trois phrases
+    // de plus alourdissaient chaque matin sans rien apprendre au meneur.
+    expect(text).not.toMatch(/pointe le doigt/i);
+    expect(text).not.toMatch(/défendre son point de vue/i);
+    // Avant : environ 350 caracteres. Apres : moins de 200, et la marge laisse
+    // la place a deux victimes sans casser le garde.
+    expect(text.length).toBeLessThan(260);
+  });
+
+  it('dit qui revele son blason, sans le nommer aux loups', () => {
+    const game = resolveNight(setWolfTarget(g(), 'E'));
+    expect(dayAnnouncements(game).join(' ')).toMatch(/Chaque joueur mort révèle son blason/);
   });
 });
 

@@ -80,7 +80,7 @@ bash scripts/deploy.sh
 
 ## Tests
 
-Huit fichiers, 223 cas : rôles, distribution, moteur, narration, séquence,
+Huit fichiers, 224 cas : rôles, distribution, moteur, narration, séquence,
 robustesse, interface, parties autonomes.
 
 La suite de robustesse joue comme un casseur : tirage sur toute la plage,
@@ -166,3 +166,16 @@ invariants vérifiés à chaque pas, a sorti six défauts.
 
 Deux champs du jour n'etaient lus nulle part, `tie` et `secondVote`. Retirés :
 un état que rien ne lit est un état qui ment.
+
+### Le matin du village, raccourci
+
+La replique du jour faisait environ 350 caracteres : elle racontait le vote que
+le compteur affiche deja a l'ecran. Elle tient desormais en une phrase de plus :
+
+> C'est le matin, le village se réveille, tout le monde ouvre les yeux. Les
+> Loups-Garous se sont nourris cette nuit : Joueur 4. Chaque joueur mort révèle
+> son blason. Le conseil du village commence.
+
+« Chaque joueur mort révèle son blason » remplace « Ils révèlent leur blason »,
+qui se lisait comme si c'étaient les Loups qui montraient leur carte. Un garde
+de brievete tient la ligne : moins de 260 caracteres.
