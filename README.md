@@ -80,7 +80,7 @@ bash scripts/deploy.sh
 
 ## Tests
 
-Huit fichiers, 207 cas : rôles, distribution, moteur, narration, séquence,
+Huit fichiers, 211 cas : rôles, distribution, moteur, narration, séquence,
 robustesse, interface, parties autonomes.
 
 La suite de robustesse joue comme un casseur : tirage sur toute la plage,
@@ -113,3 +113,31 @@ Trois défauts réels sont sortis de ces parties et sont corrigés :
   posé). `tableProblem` dit maintenant pourquoi, avant que `createGame` refuse.
 - La voix repartait à chaque tape, parce que `renderNuit` relançait
   `announce()` à chaque rendu.
+
+### Les derniers rôles branchés
+
+Quatre rôles de la boîte n'avaient aucun chemin dans l'interface : leur carte
+ne servait jamais. Ils sont maintenant joués.
+
+- **Marionnettiste** — la marionnette prend le coup, il reste en jeu mais ne
+  parle plus. Le jour le dit.
+- **Idiot du Village** — condamné, il est gracié : il joue encore, ne vote plus.
+  Le jour le dit.
+- **Bouc Émissaire** — au livret, une égalité ne donne pas de deuxième vote : le
+  Bouc se sacrifie. Le vote se règle à main levée et le compteur ne note qu'un
+  résultat, donc un village partagé se note « Personne ». C'est ce cas qui
+  déclenche le Bouc.
+- **Servante Dévouée** — avant la révélation du blason du condamné, elle peut
+  endosser son rôle. Le bouton n'apparaît que si le condamné a un pouvoir.
+
+Deux défauts d'interface sont sortis de ce travail :
+
+- La Sorcière n'avait pas de garde `attente` : ses boutons restaient actifs
+  après son passage, et une seconde tape relançait le minuteur de cinq secondes
+  sans fin. La nuit se figeait.
+- `announce()` n'écrivait qu'à l'accueil. Hors de l'accueil, une annonce n'était
+  que parole : sur un téléphone muet, le depouillement ne se voyait pas. Le
+  message est maintenant rendu sur tous les écrans.
+
+`hasAliveRole` regarde la carte **effective**, pas la carte de départ : sans ça,
+la Servante Dévouée endossait un blason sans en jouer le pouvoir.

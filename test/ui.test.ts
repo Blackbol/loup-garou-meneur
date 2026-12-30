@@ -102,6 +102,11 @@ function playPending(app: HTMLElement): void {
   const pair = tryStartingWith(app, 'Confirmer les amoureux');
   if (pair) { pair.click(); confirm(app); return; }
 
+  // La Sorcière a trois boutons d'action, pas de grille : sans ce passage, la
+  // nuit se figeait sur son réveil.
+  const pass = tryStartingWith(app, 'Passer la Sorcière');
+  if (pass) { pass.click(); return; }
+
   const stop = tryStartingWith(app, 'S’arrêter');
   if (stop) { stop.click(); return; }
 
@@ -556,6 +561,94 @@ describe('le vote se règle à main levée', () => {
     }
     return app;
   }
+
+  /**
+   * Déroule la nuit en désignant la victime des Loups-Garous. Le tirage du
+   * jeu est aveugle : sans cette cible imposée, le Marionnettiste n'est jamais
+   * attaqué et son pouvoir ne se montre pas.
+   */
+  async function toDayTargeting(app: HTMLElement, target: string): Promise<HTMLElement> {
+    for (let i = 0; i < 400; i++) {
+      vi.advanceTimersByTime(500);
+      const text = app.textContent ?? '';
+      if (text.includes('Le village vote') || text.includes('Fin de la partie')) return app;
+
+      // Sur l'étape des Loups, on impose la victime au lieu de laisser le
+      // pilote tirer au sort. Sans ça, la marionnette n'est jamais touchée.
+      if (text.includes('Les Loups-Garous se réveillent')) {
+        const picker = [...app.querySelectorAll('.picker button')] as HTMLButtonElement[];
+        const victim = picker.find((b) => b.textContent === target);
+        if (victim) {
+          victim.click();
+          confirm(app);
+          continue;
+        }
+      }
+      playPending(app);
+    }
+    return app;
+  }
+
+  it('le Marionnettiste survit a la nuit, sa marionnette prend le coup', async () => {
+    const app = await mount();
+    await toFirstNight(app, 4, ['Loup-Garou', 'Loup-Garou', 'Simple Villageois', 'Marionnettiste']);
+    const day = await toDayTargeting(app, 'Joueur 4');
+    expect(day.textContent).toContain('Marionnettiste');
+    expect(day.textContent).toContain('marionnette');
+  });
+
+  it('l’Idiot du Village est gracié, il garde son blason mais perd son vote', async () => {
+    // Huit joueurs, deux Loups : éliminer un Villageois ne gagne pas la partie,
+    // et la suite peut donc etre lue.
+    const day = await toDay(8, ['Loup-Garou', 'Loup-Garou', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois', 'Idiot du Village']);
+    buttonByText(day, 'Joueur 8').click();
+    confirm(day);
+    buttonByText(day, 'Dépouiller').click();
+    confirm(day);
+
+    for (let i = 0; i < 400; i++) {
+      const text = day.textContent ?? '';
+      if (text.includes('Le village vote')) break;
+      vi.advanceTimersByTime(500);
+      playPending(day);
+    }
+    expect(day.textContent).toContain('Idiot du Village');
+    expect(day.textContent).toContain('ne vote plus');
+  });
+
+  it('le Bouc Émissaire se sacrifie quand le village ne condamne personne', async () => {
+    const day = await toDay(8, ['Loup-Garou', 'Loup-Garou', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois', 'Bouc Émissaire']);
+    buttonByText(day, 'Personne').click();
+    confirm(day);
+    buttonByText(day, 'Dépouiller').click();
+    confirm(day);
+
+    for (let i = 0; i < 400; i++) {
+      const text = day.textContent ?? '';
+      if (text.includes('Le village vote')) break;
+      vi.advanceTimersByTime(500);
+      playPending(day);
+    }
+    // Le Bouc est mort : son blason apareit parmi les morts du jour suivant.
+    expect(day.textContent).toContain('Bouc Émissaire');
+  });
+
+  it('la Servante Dévouée endosse le blason du condamné', async () => {
+    // On impose la victime des Loups : un Villageois sans pouvoir, pour que la
+    // Voyante reste vivante au vote. La nuit tirée au sort pouvait tuer la
+    // cible du test et faire disparaître le bouton.
+    const app = await mount();
+    await toFirstNight(app, 8, ['Loup-Garou', 'Loup-Garou', 'Voyante', 'Sorcière', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois', 'Servante Dévouée']);
+    const day = await toDayTargeting(app, 'Joueur 5');
+
+    buttonByText(day, 'Joueur 3').click();
+    confirm(day);
+    expect(day.textContent).toContain('La Servante Dévouée prend son blason');
+
+    clickStartingWith(day, 'La Servante Dévouée prend son blason').click();
+    confirm(day);
+    expect(day.textContent).toContain('endosse le blason');
+  });
 
   it('ne fait pas voter chaque joueur un par un', async () => {
     const app = await toDay(3, ['Loup-Garou', 'Simple Villageois', 'Simple Villageois']);

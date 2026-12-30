@@ -15,8 +15,9 @@ import {
   setComedianChoice,
   monkeyInspect,
   chasseurShot,
+  servantTakeRole,
 } from '../core/engine';
-import { isWolf } from '../core/roles';
+import { isWolf, hasPower } from '../core/roles';
 import { bedLine, nightBeats, SLEEP_MS, AFTER_ACTION_MS, type Beat } from '../core/sequence';
 import { dayAnnouncements, victoryAnnouncement } from '../core/narration';
 import { createSpeech, speakLines, type Speech } from '../speech';
@@ -588,6 +589,9 @@ function renderNuit(): HTMLElement {
   if (beat.action.kind === 'witch') {
     const victim = game.night.wolfTarget;
     body.append(el('p', 'note', victim ? `La Sorcière voit ${victim}.` : 'Aucune victime cette nuit.'));
+    // Pendant l'attente la Sorcière a déjà joué : ses boutons partent, sinon
+    // une seconde tape relance le minuteur de cinq secondes sans fin.
+    if (locked) return wrap;
     const acts = el('div', 'actions');
     if (victim && !game.night.healUsed) {
       acts.append(button('Guérir', () => {
@@ -646,6 +650,20 @@ function renderJour(): HTMLElement {
     body.append(el('p', 'announce', 'Le Montreur d’Ours grogne : un Loup-Garou vit près de lui.'));
   }
 
+  // Deux pouvoirs qui ne se voient pas tout seuls : la marionnette qui prend
+  // le coup, et la grâce de l'Idiot. Sans ces lignes, le village croit un
+  // joueur mort alors qu'il joue encore.
+  const puppet = game.players.find((p) => p.puppetLost);
+  if (puppet) {
+    body.append(el('p', 'announce',
+      `${puppet.name} est le Marionnettiste : sa marionnette a pris le coup. Il reste en jeu, mais ne parle plus.`));
+  }
+  const idiot = game.players.find((p) => p.idiotSpared);
+  if (idiot) {
+    body.append(el('p', 'announce',
+      `${idiot.name} est l’Idiot du Village : le village le gracie. Il joue encore, mais ne vote plus.`));
+  }
+
   const hunter = game.players.find(
     (p) => !p.alive && p.role === 'chasseur' && !game.usedPowers.includes('chasseur'),
   );
@@ -692,6 +710,22 @@ function renderJour(): HTMLElement {
   }, state.condemnedSet && state.condemned === '' ? 'primary' : 'ghost'));
   body.append(pick);
 
+  // La Servante Dévouée dévoile son blason quand le village élimine un joueur,
+  // avant que son rôle ne soit révélé : elle endosse le blason pris.
+  const servant = game.players.find((p) => p.alive && p.role === 'servante-devouee');
+  const target = state.condemnedSet ? game.players.find((p) => p.name === state.condemned) : undefined;
+  if (servant && target && target.alive && target.name !== servant.name && hasPower(target.role)) {
+    body.append(el('p', 'note', 'La Servante Dévouée peut endosser le blason du condamné, avant sa révélation.'));
+    body.append(button('La Servante Dévouée prend son blason', () => {
+      ask(`Confirmer : ${servant.name} endosse le rôle de ${target.name} ?`, () => {
+        state.game = servantTakeRole(state.game!, servant.name, target.name);
+        persist();
+        announce([`${servant.name} endosse le blason de ${target.name}.`]);
+        render();
+      });
+    }, 'ghost'));
+  }
+
   body.append(el('p', 'note', state.condemnedSet
     ? (state.condemned ? `Le village condamne ${state.condemned}.` : 'Le village ne condamne personne.')
     : 'Tapez un nom, ou « Personne ».'));
@@ -707,7 +741,17 @@ function renderJour(): HTMLElement {
         if (state.condemned) {
           for (const voter of alive) votes[voter.name] = state.condemned;
         }
-        state.game = resolveVote(state.game!, votes);
+        const before = state.game!;
+        state.game = resolveVote(before, votes);
+        // Le Bouc se sacrifie quand le village ne condamne personne : son
+        // pouvoir ne se voit pas tout seul.
+        const goat = before.players.find(
+          (p) => p.role === 'bouc-emissaire' && p.alive
+            && !state.game!.players.some((q) => q.name === p.name && q.alive),
+        );
+        if (goat) {
+          announce([`${goat.name} était le Bouc Émissaire : le village était partagé, et le Bouc se sacrifie.`]);
+        }
         const winner = checkVictory(state.game);
         if (winner) {
           state.game = { ...state.game, winner };
@@ -774,6 +818,14 @@ function render() {
     : state.screen === 'jour' ? renderJour()
     : renderFin();
   root.append(view);
+
+  // Une annonce dite doit aussi se voir : hors de l'accueil, le message
+  // n'etait que parole. Sans lui, un téléphone muet ne montre rien du depouillement.
+  if (state.screen !== 'accueil' && state.message.trim()) {
+    const note = el('p', 'announce', state.message);
+    view.insertBefore(note, view.firstChild);
+  }
+
   if (state.confirm) root.append(confirmDialog());
 }
 

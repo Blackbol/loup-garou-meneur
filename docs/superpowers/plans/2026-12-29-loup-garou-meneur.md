@@ -228,3 +228,49 @@ cause mérite d'être écrite : `renderNuit` appelait `announce()` à chaque ren
 Le jour n'est pas encore conduit jusqu'au second vote du Juge Bègue, la Servante
 Dévouée n'a pas de place dans la séquence, le Marionnettiste n'apparaît pas, et
 les grâces de l'Idiot du Village ne sont pas touchées.
+
+## Les rôles sans chemin, et deux défauts d'interface
+
+### Quatre rôles que personne ne pouvait jouer
+
+La boîte contenait quatre rôles que l'interface ne surface jamais : leur carte
+ne servait à rien. Marionnettiste, Idiot du Village, Bouc Émissaire, Servante
+Dévouée. Ils sont branchés.
+
+Le Marionnettiste et l'Idiot se lisent sur leurs drapeaux, `puppetLost` et
+`idiotSpared`, et le jour le dit. Le Bouc se déclenche dans `resolveVote` : au
+livret, une égalité ne donne pas de deuxième vote, c'est le Bouc qui se
+sacrifie. Le vote se règle à main levée et le compteur ne note qu'un résultat,
+donc un village partagé se note « Personne ». C'est ce cas, et non un bulletin,
+qui déclenche le Bouc. L'interprétation est écrite dans le commentaire de
+`resolveVote`.
+
+La Servante Dévouée est une action de jour, avant la révélation du blason du
+condamné. Le bouton n'apparaît que si le condamné a un pouvoir, comme
+`servantTakeRole` l'exige.
+
+### Deux défauts d'interface, attrapés en écrivant ces tests
+
+**La Sorcière figeait la nuit.** Son bloc n'avait pas de garde `attente` : après
+son passage, Guérir, Empoisonner et Passer restaient cliquables. Une seconde
+tape relançait `schedule(AFTER_ACTION_MS)`, donc le minuteur de cinq secondes
+repartait sans fin. Les autres étapes avaient la garde ; la Sorcière seule
+manquait.
+
+**Une annonce dite n'était pas vue.** `announce()` n'écrivait `state.message`
+que sur l'accueil. Hors de l'accueil, ce n'était que parole : sur un téléphone
+muet, le depouillement, la grâce de l'Idiot ou la marionnette ne se voyaient
+pas. `render()` insère maintenant le message en tête de toute écran.
+
+### La carte effective, pas la carte de départ
+
+`hasAliveRole` regardait `p.role`. Une Servante Dévouée qui endosse un blason
+garde `role === 'servante-devouee'`, donc son nouveau pouvoir n'était jamais
+appelé. Elle regarde `p.effectiveRole` maintenant, comme `isWolf` le fait déjà
+pour la victoire.
+
+### Untested, à faire
+
+Le Juge Bègue n'a pas de deuxième vote. Le Marionnettiste touché une seconde fois
+par les Loups n'élimine pas. La Servante Dévouée n'est pas encore proposée quand
+la victime vient des Loups.

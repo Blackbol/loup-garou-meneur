@@ -156,16 +156,17 @@ export function activeRole(player: Player): RoleId {
   return player.effectiveRole;
 }
 
-function hasRole(game: Game, id: RoleId): boolean {
-  return game.players.some((p) => p.role === id);
-}
-
 /**
  * Un rôle n'appelle que son joueur vivant. Un mort ne se réveille plus, même
  * si sa carte est encore dans la boîte : le compteur ne doit pas le chercher.
  */
+/**
+ * Un rôle n'appelle que son joueur vivant, et la carte qui compte est la carte
+ * effective : la Servante Dévouée endosse le blason d'un éliminé et joue son
+ * pouvoir jusqu'à la fin. Regarder `role` laisserait la Servante sans pouvoir.
+ */
 function hasAliveRole(game: Game, id: RoleId): boolean {
-  return game.players.some((p) => p.alive && p.role === id);
+  return game.players.some((p) => p.alive && p.effectiveRole === id);
 }
 
 /**
@@ -342,17 +343,20 @@ export function tallyVotes(game: Game, votes: Record<string, string>): {
 /**
  * Résout le vote : majorité éliminée, égalité repoussée au Bouc Émissaire
  * ou second vote, grâce de l'Idiot du Village.
+ *
+ * Au livret, une égalité ne donne pas de deuxième vote quand le Bouc Émissaire
+ * est en jeu : c'est lui qui se sacrifie, sans faire partie des ex æquo. Le
+ * vote se règle à main levée et le compteur ne note qu'un résultat : un village
+ * partagé se note donc « Personne », sans condamné. C'est ce cas qui déclenche
+ * le Bouc, et non un vote à bulletin.
  */
 export function resolveVote(game: Game, votes: Record<string, string>): Game {
   const { winner, tie } = tallyVotes(game, votes);
-  const hasGoat = hasRole(game, 'bouc-emissaire');
+  const goat = game.players.find((p) => p.role === 'bouc-emissaire' && p.alive);
 
-  if (tie && hasGoat) {
-    const goat = game.players.find((p) => p.role === 'bouc-emissaire' && p.alive);
-    if (goat) {
-      const state = killPlayer(game, goat.name);
-      return { ...state, day: { ...game.day, tie: true, voteDone: true, votedOut: goat.name } };
-    }
+  if (!winner && goat) {
+    const state = killPlayer(game, goat.name);
+    return { ...state, day: { ...game.day, tie: true, voteDone: true, votedOut: goat.name } };
   }
 
   if (tie || !winner) {
