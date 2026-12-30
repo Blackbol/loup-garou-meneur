@@ -17,7 +17,7 @@ import {
   chasseurShot,
   servantTakeRole,
 } from '../core/engine';
-import { isWolf, hasPower } from '../core/roles';
+import { LOUP_GAROU_ID, isWolf, hasPower } from '../core/roles';
 import { bedLine, nightBeats, SLEEP_MS, AFTER_ACTION_MS, type Beat } from '../core/sequence';
 import { dayAnnouncements, victoryAnnouncement } from '../core/narration';
 import { createSpeech, speakLines, type Speech } from '../speech';
@@ -714,7 +714,10 @@ function renderJour(): HTMLElement {
   // avant que son rôle ne soit révélé : elle endosse le blason pris.
   const servant = game.players.find((p) => p.alive && p.role === 'servante-devouee');
   const target = state.condemnedSet ? game.players.find((p) => p.name === state.condemned) : undefined;
-  if (servant && target && target.alive && target.name !== servant.name && hasPower(target.role)) {
+  // Un Loup-Garou n'a pas de pouvoir au sens du jeu, mais son blason se prend :
+  // au livret, la Servante peut devenir Louve et le meneur est prévenu.
+  const takesBlason = target && (hasPower(target.role) || target.role === LOUP_GAROU_ID);
+  if (servant && target && target.alive && target.name !== servant.name && takesBlason) {
     body.append(el('p', 'note', 'La Servante Dévouée peut endosser le blason du condamné, avant sa révélation.'));
     body.append(button('La Servante Dévouée prend son blason', () => {
       ask(`Confirmer : ${servant.name} endosse le rôle de ${target.name} ?`, () => {

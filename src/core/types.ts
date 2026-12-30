@@ -112,12 +112,6 @@ export interface DayState {
   voteDone: boolean;
   /** Joueur éliminé par le vote. */
   votedOut: string | null;
-  /** Y a-t-il eu égalité au vote ? */
-  tie: boolean;
-  /** Un second vote est-il en cours (Juge Bègue ou égalité) ? */
-  secondVote: boolean;
-  /** La Servante Dévouée endosse-t-elle un rôle ? */
-  servantTookRole: boolean;
 }
 
 export interface Game {
@@ -127,7 +121,7 @@ export interface Game {
   day: DayState;
   /** Meneur : a-t-il validé la fin de la nuit ? */
   nightDone: boolean;
-  winner: Camp | 'amour' | null;
+  winner: Camp | 'amour' | 'egalite' | null;
   /** Pouvoirs unique à usage unique, déjà consommés dans la partie. */
   usedPowers: RoleId[];
   /**

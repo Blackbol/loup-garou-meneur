@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import type { Game, RoleId } from '../src/core/types';
-import { ROLE_BY_ID } from '../src/core/roles';
+import { ROLE_BY_ID, isWolf } from '../src/core/roles';
 import {
+  servantTakeRole,
   createGame,
   nightSteps,
   startNextNight,
@@ -211,7 +212,8 @@ describe('vote du village', () => {
 
   it('ne retire personne en cas d’égalité sans Bouc Émissaire', () => {
     const g = resolveVote(game(), { A: 'E', B: 'E', C: 'F', D: 'F', E: 'E', F: 'F', G: 'A', H: 'A' });
-    expect(g.day.tie).toBe(true);
+    // Le village partagé ne condamne personne : le compteur ne note aucun nom.
+    expect(g.day.votedOut).toBeNull();
     expect(g.players.every((p) => p.alive)).toBe(true);
   });
 
@@ -222,7 +224,8 @@ describe('vote du village', () => {
     ];
     const g = game(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], forced);
     const g2 = resolveVote(g, { A: 'E', B: 'E', C: 'F', D: 'F', E: 'E', F: 'F', G: 'A', H: 'A' });
-    expect(g2.day.tie).toBe(true);
+    // D est le Bouc Émissaire : il se sacrifie quand le village est partagé.
+    expect(g2.day.votedOut).toBe('D');
     expect(g2.players.find((p) => p.name === 'D')!.alive).toBe(false);
   });
 
@@ -448,5 +451,135 @@ describe('un rôle mort ne se réveille pas', () => {
     const dead = killPlayer(g, seer.name);
     const resolved = resolveNight(startNextNight(dead));
     expect(nightSteps(resolved)).not.toContain('voyante');
+  });
+});
+
+describe('la nuit ne dit rien de faux', () => {
+  /** 8 joueurs, la Sorcière et le Marionnettiste en jeu. */
+  const WITCH: RoleId[] = [
+    'loup-garou', 'loup-garou', 'loup-garou',
+    'sorciere', 'marionnettiste', 'voyante', 'chasseur', 'simple-villageois',
+  ];
+
+  function withWitch(): Game {
+    return createGame(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], 1, WITCH);
+  }
+
+  it('ne cite pas deux fois la meme victime', () => {
+    let g = withWitch();
+    g = setWolfTarget(g, 'A');
+    // La Sorcière empoisonne la meme personne que les Loups : une seule mort.
+    g = witchPoison(g, 'A');
+    const day = resolveNight(g);
+    expect(day.day.nightVictims).toEqual(['A']);
+  });
+
+  it('ne cite pas un joueur qui reste en jeu', () => {
+    let g = withWitch();
+    g = setWolfTarget(g, 'E'); // E est le Marionnettiste
+    const day = resolveNight(g);
+    const puppet = day.players.find((p) => p.name === 'E')!;
+    // Sa marionnette prend le coup : il vit, donc le jour ne doit pas le
+    // presenter comme mort.
+    expect(puppet.alive).toBe(true);
+    expect(day.day.nightVictims).not.toContain('E');
+  });
+
+  it('le Marionnettiste choqué garde son vote', () => {
+    let g = withWitch();
+    g = setWolfTarget(g, 'E');
+    g = resolveNight(g);
+    const puppet = g.players.find((p) => p.name === 'E')!;
+    // Au livret : « il ne peut plus parler mais peut communiquer par gestes et
+    // voter ». Le vote lui reste.
+    expect(puppet.cannotVote).toBeFalsy();
+  });
+});
+
+describe('la table peut se vider sans boucler', () => {
+  it('declare un match nul quand plus personne ne joue', () => {
+    let g = createGame(['A', 'B', 'C'], 1, ['loup-garou', 'simple-villageois', 'simple-villageois']);
+    // Le dernier Loup et le dernier Villageois tombent la meme nuit : plus
+    // personne en jeu. La partie doit s'arreter, pas continuer sans joueur.
+    for (const p of g.players) g = killPlayer(g, p.name);
+    expect(checkVictory(g)).toBe('egalite');
+  });
+});
+
+describe('la Servante Dévouée peut endosser un Loup-Garou', () => {
+  it('endosse le blason d un Loup éliminé par le village', () => {
+    const forced: RoleId[] = [
+      'loup-garou', 'loup-garou', 'loup-garou',
+      'voyante', 'servante-devouee', 'cupidon', 'chasseur', 'simple-villageois',
+    ];
+    let g = createGame(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], 1, forced);
+    // Le village condamne un Loup : au livret, la Servante peut recuperer son
+    // blason. Le meneur est prévenu qu'elle peut devenir un Loup.
+    g = killPlayer(g, 'A');
+    g = servantTakeRole(g, 'E', 'A');
+    // Sa carte de départ reste la Servante ; c'est la carte effective qui change.
+    const servant = g.players.find((x) => x.name === 'E')!;
+    expect(servant.effectiveRole).toBe('loup-garou');
+    // Elle compte donc comme Louve pour la victoire.
+    expect(isWolf(servant.effectiveRole!)).toBe(true);
+  });
+});
+
+describe('la marionnette ne prend que le coup des Loups', () => {
+  const PUPPET: RoleId[] = [
+    'loup-garou', 'loup-garou', 'loup-garou',
+    'marionnettiste', 'voyante', 'cupidon', 'chasseur', 'simple-villageois',
+  ];
+
+  function withPuppet(): Game {
+    return createGame(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], 1, PUPPET);
+  }
+
+  it('le vote du village le tue des la premiere designation', () => {
+    let g = withPuppet();
+    // D est le Marionnettiste dans PUPPET.
+    g = resolveVote(g, { A: 'D', B: 'D', C: 'D', E: 'D', F: 'D', G: 'D', H: 'D' });
+    const puppet = g.players.find((p) => p.name === 'D')!;
+    // Au livret : « s'il est désigné pendant le vote du village ... il est
+    // définitivement éliminé ». La marionnette ne le protege pas au vote.
+    expect(puppet.alive).toBe(false);
+    expect(puppet.puppetLost).toBe(false);
+  });
+
+  it('la nuit, sa marionnette prend le coup', () => {
+    let g = withPuppet();
+    g = setWolfTarget(g, 'D');
+    g = resolveNight(g);
+    expect(g.players.find((p) => p.name === 'D')!.alive).toBe(true);
+    expect(g.players.find((p) => p.name === 'D')!.puppetLost).toBe(true);
+  });
+
+  it('une seconde nuit le tue', () => {
+    let g = withPuppet();
+    g = setWolfTarget(g, 'D');
+    g = resolveNight(g);
+    g = startNextNight(g);
+    g = setWolfTarget(g, 'D');
+    g = resolveNight(g);
+    expect(g.players.find((p) => p.name === 'D')!.alive).toBe(false);
+  });
+});
+
+describe('l Idiot du Village tombé deux fois au vote est éliminé', () => {
+  it('la seconde designation le tue', () => {
+    const IDIOT: RoleId[] = [
+      'loup-garou', 'loup-garou', 'loup-garou',
+      'idiot-du-village', 'voyante', 'cupidon', 'chasseur', 'simple-villageois',
+    ];
+    let g = createGame(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], 1, IDIOT);
+    const everyone = (target: string) =>
+      Object.fromEntries(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((n) => [n, target]));
+
+    // D est l'Idiot du Village dans IDIOT.
+    g = resolveVote(g, everyone('D'));
+    expect(g.players.find((p) => p.name === 'D')!.alive).toBe(true); // gracié
+    g = startNextNight(g);
+    g = resolveVote(g, everyone('D'));
+    expect(g.players.find((p) => p.name === 'D')!.alive).toBe(false);
   });
 });

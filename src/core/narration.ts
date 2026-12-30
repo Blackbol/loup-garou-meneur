@@ -110,11 +110,16 @@ export function dayAnnouncements(game: Game): string[] {
 }
 
 /** Annonce de fin de partie. */
-export function victoryAnnouncement(winner: Camp | 'amour'): string[] {
+export function victoryAnnouncement(winner: Camp | 'amour' | 'egalite'): string[] {
   const lines: string[] = [];
 
   if (winner === 'amour') {
     lines.push('Les amoureux ont éliminé tous les autres joueurs. Victoire des amoureux !');
+    return lines;
+  }
+
+  if (winner === 'egalite') {
+    lines.push('Plus personne ne joue. La partie est nulle.');
     return lines;
   }
 

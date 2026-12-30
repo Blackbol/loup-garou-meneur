@@ -1,5 +1,5 @@
 import type { Camp, Game, Player, RoleId } from './types';
-import { ROLES, ROLE_BY_ID, hasPower, isWolf } from './roles';
+import { LOUP_GAROU_ID, ROLES, ROLE_BY_ID, hasPower, isWolf } from './roles';
 import { dealRoles } from './deal';
 
 export type NightStep =
@@ -42,9 +42,6 @@ function blankDay() {
     bearGrowled: false,
     voteDone: false,
     votedOut: null as string | null,
-    tie: false,
-    secondVote: false,
-    servantTookRole: false,
   };
 }
 
@@ -243,13 +240,17 @@ export function chasseurShot(game: Game, name: string): Game {
   return killPlayer({ ...game, usedPowers: used }, name);
 }
 
-export function killPlayer(game: Game, name: string): Game {
+export function killPlayer(game: Game, name: string, byVote = false): Game {
   const p = byName(game, name);
   if (!p.alive) return game;
 
-  // Marionnettiste : la marionnette prend le coup, il reste en jeu choqué.
-  if (p.role === 'marionnettiste' && !p.puppetLost) {
-    return withPlayer(game, name, { puppetLost: true, cannotVote: true });
+  // Marionnettiste : la marionnette ne prend que le coup des Loups, pendant la
+  // nuit. Au livret, « s'il est désigné pendant le vote du village ... il est
+  // définitivement éliminé » : dès la première designation, sans marionnette.
+  // Chouqué, il « ne peut plus parler mais peut communiquer par gestes et
+  // voter » : son vote lui reste, contrairement a l'Idiot du Village gracié.
+  if (!byVote && p.role === 'marionnettiste' && !p.puppetLost) {
+    return withPlayer(game, name, { puppetLost: true });
   }
 
   return withPlayer(game, name, { alive: false });
@@ -261,7 +262,8 @@ export function eliminateVoted(game: Game, name: string): Game {
   if (p.role === 'idiot-du-village' && !p.idiotSpared) {
     return withPlayer(game, name, { idiotSpared: true, cannotVote: true });
   }
-  return killPlayer(game, name);
+  // Le vote ne protège pas la marionnette : le Marionnettiste condamné meurt.
+  return killPlayer(game, name, true);
 }
 
 /** Passe de la journée à la nuit suivante, avec un état nocturne vierge. */
@@ -301,13 +303,19 @@ export function resolveNight(game: Game): Game {
   );
   const colosseKill = colosse && night.colosseKill ? night.colosseKill : null;
 
-  const victims: string[] = [];
-  if (night.wolfTarget && !night.healed) victims.push(night.wolfTarget);
-  if (night.poisoned) victims.push(night.poisoned);
+  // La Sorcière peut empoisonner la victime des Loups : une seule mort, pas
+  // deux fois le meme nom dans la liste du jour.
+  const struck: string[] = [];
+  if (night.wolfTarget && !night.healed) struck.push(night.wolfTarget);
+  if (night.poisoned && night.poisoned !== night.wolfTarget) struck.push(night.poisoned);
 
   let state = game;
-  for (const v of victims) state = killPlayer(state, v);
+  for (const v of struck) state = killPlayer(state, v);
   if (colosseKill) state = killPlayer(state, colosseKill);
+
+  // Le Marionnettiste prend le coup a la marionnette et reste en jeu : le jour
+  // ne doit pas le presenter comme mort. On ne garde que les vraiement tombés.
+  const victims = struck.filter((v) => !state.players.find((p) => p.name === v)?.alive);
 
   return {
     ...state,
@@ -351,29 +359,32 @@ export function tallyVotes(game: Game, votes: Record<string, string>): {
  * le Bouc, et non un vote à bulletin.
  */
 export function resolveVote(game: Game, votes: Record<string, string>): Game {
-  const { winner, tie } = tallyVotes(game, votes);
+  const { winner } = tallyVotes(game, votes);
   const goat = game.players.find((p) => p.role === 'bouc-emissaire' && p.alive);
 
+  // Pas de majorité : le Bouc se sacrifie. Sans lui, personne n'est condamné.
   if (!winner && goat) {
     const state = killPlayer(game, goat.name);
-    return { ...state, day: { ...game.day, tie: true, voteDone: true, votedOut: goat.name } };
+    return { ...state, day: { ...game.day, voteDone: true, votedOut: goat.name } };
   }
 
-  if (tie || !winner) {
-    return { ...game, day: { ...game.day, tie: true, voteDone: true, votedOut: null } };
+  if (!winner) {
+    return { ...game, day: { ...game.day, voteDone: true, votedOut: null } };
   }
 
   const state = eliminateVoted(game, winner);
-  return { ...state, day: { ...game.day, tie: false, voteDone: true, votedOut: winner } };
+  return { ...state, day: { ...game.day, voteDone: true, votedOut: winner } };
 }
 
 /**
  * Condition de victoire. Les amoureux de camps opposés doivent éliminer
  * tous les autres joueurs. Les éliminés gagnent ou perdent avec leur camp.
  */
-export function checkVictory(game: Game): Camp | 'amour' | null {
+export function checkVictory(game: Game): Camp | 'amour' | 'egalite' | null {
   const alive = game.players.filter((p) => p.alive);
-  if (alive.length === 0) return null;
+  // Plus personne en jeu : le dernier Loup et le dernier Villageois peuvent
+  // tomber la meme nuit. La partie s'arrete sur un nul, elle ne continue pas.
+  if (alive.length === 0) return 'egalite';
 
   const wolves = alive.filter((p) => isWolf(p.effectiveRole));
   const villagers = alive.filter((p) => !isWolf(p.effectiveRole));
@@ -401,7 +412,12 @@ export function servantTakeRole(game: Game, servantName: string, targetName: str
   const servant = byName(game, servantName);
   const target = byName(game, targetName);
   if (servant.role !== 'servante-devouee') throw new Error('La Servante Dévouée n’est pas en jeu.');
-  if (!hasPower(target.role)) throw new Error('Elle ne peut endosser qu’un rôle doté d’un pouvoir.');
+  // Au livret, le meneur est prévenu qu'elle peut « récupérer un rôle à pouvoir
+  // ou un Loup-Garou ». Le Loup n'a pas de pouvoir au sens du jeu, mais son
+  // blason se prend : sans cette branche, elle ne pouvait jamais devenir Louve.
+  if (!hasPower(target.role) && target.role !== LOUP_GAROU_ID) {
+    throw new Error('Elle ne peut endosser qu’un rôle doté d’un pouvoir, ou un Loup-Garou.');
+  }
   return withPlayer(game, servantName, { effectiveRole: target.role });
 }
 

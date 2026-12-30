@@ -745,6 +745,11 @@ describe('des parties entieres jouees dans l interface', () => {
     const pair = tryStartingWith(app, 'Confirmer les amoureux');
     if (pair) { pair.click(); confirm(app); return voted; }
 
+    // La Sorcière n'a que des boutons d'action, pas de grille : sans elle le
+    // pilote restait figé sur son réveil, nuit 1 pour toujours.
+    const pass = tryStartingWith(app, 'Passer la Sorcière');
+    if (pass) { pass.click(); return voted; }
+
     const pool = [...app.querySelectorAll('.picker button, .vote-pick button')] as HTMLButtonElement[];
     if (pool.length > 0) {
       // Les deja choisis portent la classe primary : on ne les retape pas.
@@ -798,6 +803,46 @@ describe('des parties entieres jouees dans l interface', () => {
       }
       expect(ended, `graine ${seed} : la partie ne se termine pas`).toBe(true);
     }
+  });
+
+  it('toute la plage de tables se mene jusqu au bout', async () => {
+    // Un figeage d'interface ne se voit qu'en jouant vraiment : on mene des
+    // parties entieres de 5, 9, 14 et 20 joueurs, blasons compris.
+    const problems: string[] = [];
+    for (const size of [5, 9, 14, 20]) {
+      for (let seed = 1; seed <= 3; seed++) {
+        const rand = rng(seed * 613 + size);
+        const app = await mount();
+        setCount(app, String(size));
+        buttonByText(app, 'Entrer les noms').click();
+        buttonByText(app, 'Commencer la partie').click();
+
+        for (let i = 0; i < size; i++) {
+          const entry = `Je suis Joueur ${i + 1}, rentrer mon rôle`;
+          for (let attempt = 0; attempt < 30; attempt++) {
+            buttonByText(app, entry).click();
+            const options = [...app.querySelectorAll('.picker button')] as HTMLButtonElement[];
+            const wolf = options.find((b) => b.textContent?.startsWith('Loup-Garou'));
+            const target = i === 0 && wolf ? wolf : options[Math.floor(rand() * options.length)]!;
+            target.click();
+            confirm(app);
+            if (!refused(app)) break;
+          }
+          if (refused(app)) { problems.push(`${size} joueurs, graine ${seed} : table refusee`); break; }
+        }
+        if (refused(app)) continue;
+
+        let ended = false;
+        let voted = false;
+        for (let step = 0; step < 4000 && !ended; step++) {
+          if ((app.textContent ?? '').includes('Fin de la partie')) { ended = true; break; }
+          vi.advanceTimersByTime(400);
+          voted = playRandom(app, rand, voted);
+        }
+        if (!ended) problems.push(`${size} joueurs, graine ${seed} : la partie ne se termine pas`);
+      }
+    }
+    expect(problems, problems.slice(0, 4).join(' | ')).toEqual([]);
   });
 });
 

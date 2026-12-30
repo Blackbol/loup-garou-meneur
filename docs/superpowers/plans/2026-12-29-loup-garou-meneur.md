@@ -274,3 +274,52 @@ pour la victoire.
 Le Juge Bègue n'a pas de deuxième vote. Le Marionnettiste touché une seconde fois
 par les Loups n'élimine pas. La Servante Dévouée n'est pas encore proposée quand
 la victime vient des Loups.
+
+## Balayage complet : six défauts de plus
+
+Un balayage de toute la plage de joueurs, vingt graines par taille, avec des
+invariants vérifiés à chaque pas (pas de doublon de nom, victime citée = joueur
+existant et mort, pas de nom deux fois). Six défauts sont sortis.
+
+### La nuit mentait sur ses morts
+
+Le Marionnettiste prend le coup à sa marionnette et reste en jeu, mais son nom
+partait quand même dans `nightVictims`. Le jour présentait un joueur vivant comme
+mort. Et la Sorcière peut empoisonner la victime des Loups : une seule mort, mais
+le nom deux fois. `resolveNight` déduplique maintenant et ne garde que les
+vraiment tombés.
+
+### Le Marionnettiste, deux confusions
+
+Il gardait `cannotVote` : choqué, au livret il « peut communiquer par gestes et
+voter ». Son vote lui reste.
+
+Et sa marionnette le protégeait au vote. Elle ne prend que le coup des Loups, la
+nuit : « s'il est désigné pendant le vote du village ... il est définitivement
+éliminé », dès la première fois. `killPlayer` prend un drapeau `byVote`.
+
+### La Servante ne pouvait pas devenir Louve
+
+Le livret prévient qu'elle peut « récupérer un rôle à pouvoir ou un Loup-Garou ».
+Le Loup n'a pas de pouvoir au sens du jeu, donc la branche manquait, côté moteur
+et côté interface.
+
+### La table pouvait se vider sans s'arrêter
+
+Quand le dernier Loup et le dernier Villageois tombent la meme nuit, plus
+personne ne joue. `checkVictory` renvoyait `null`, la partie continuait sans
+joueur. Elle déclare un match nul, `'egalite'`, avec sa ligne de fin.
+
+### État mort
+
+`day.tie`, `day.secondVote` et `day.servantTookRole` étaient écrits et lus
+nulle part. Retirés. Un état que rien ne lit est un état qui ment.
+
+### Ce qui reste hors modèle, et pourquoi
+
+Le vote se règle à main levée et le compteur ne note qu'un résultat. Deux pouvoirs
+parlent de plusieurs bulletins : le deuxième vote du Juge Bègue, et la désignation
+du Bouc Émissaire (« qui votera ou ne votera pas »). Ils n'ont pas de traduction
+fidèle dans un résultat unique. Le Juge Bègue montre son signe la nuit ; le meneur
+note ensuite le résultat, y compris un autre. Aucune pièce d'interface n'a été
+ajoutée pour habiller un pouvoir que le compteur ne peut pas jouer.

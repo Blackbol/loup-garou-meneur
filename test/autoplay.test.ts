@@ -68,6 +68,29 @@ interface Outcome {
 }
 
 /**
+ * Ce qui doit rester vrai a tout instant. Un invariant qui casse est un bug,
+ * même quand la partie continue a avancer : c'est ainsi qu'on attrape une liste
+ * de morts qui cite un vivant, ou un nom cité deux fois.
+ */
+function verify(g: Game, where: string): string | null {
+  const names = g.players.map((p) => p.name);
+  if (new Set(names).size !== names.length) return `${where} : deux joueurs portent le meme nom`;
+
+  for (const v of g.day.nightVictims) {
+    const p = g.players.find((x) => x.name === v);
+    if (!p) return `${where} : la nuit cite ${v}, qui n'existe pas`;
+    if (p.alive) return `${where} : la nuit presente ${v} comme mort, il joue encore`;
+  }
+  if (new Set(g.day.nightVictims).size !== g.day.nightVictims.length) {
+    return `${where} : la nuit cite un meme nom deux fois`;
+  }
+
+  // Pas de condition de victoire ici : « plus aucun Loup en jeu » est un état
+  // transitoire, tout a fait normal avant que le compteur ne declared le gain.
+  return null;
+}
+
+/**
  * Joue une partie entiere. Renvoie ou elle s'est arretee, et pourquoi.
  * `stuck` n'est jamais vide : si le compteur ne peut pas avancer, on le sait.
  */
@@ -76,10 +99,14 @@ function playOne(count: number, seed: number): Outcome {
   const roles = table(count, rand);
   let game: Game = createGame(names(count), seed, roles);
   let nights = 0;
-  // Une table de 28 demande beaucoup de nuits : le plafond suit la taille.
-  const cap = Math.max(12, count);
+  // Une table de 28 demande beaucoup de nuits : le plafond suit la taille, et
+  // assez largement, sinon on mesure la patience et non la robustesse.
+  const cap = Math.max(12, count * 2);
 
   while (nights < cap) {
+    const broken = verify(game, `nuit ${nights}`);
+    if (broken) return { nights, winner: null, stuck: broken };
+
     const winner = checkVictory(game);
     if (winner) return { nights, winner: String(winner), stuck: null };
 
@@ -120,6 +147,8 @@ function playOne(count: number, seed: number): Outcome {
     }
 
     game = resolveNight(game);
+    const afterNight = verify(game, `jour ${nights}`);
+    if (afterNight) return { nights, winner: null, stuck: afterNight };
 
     // --- Le jour : vote a main levee, condamne ou personne. ---
     const alive = game.players.filter((p) => p.alive);
@@ -132,7 +161,9 @@ function playOne(count: number, seed: number): Outcome {
       const votes: Record<string, string> = {};
       const condemned = pick(alive, rand);
       for (const voter of alive) votes[voter.name] = condemned.name;
-      game = resolveVote(game, votes);
+        game = resolveVote(game, votes);
+      const afterVote = verify(game, `vote ${nights}`);
+      if (afterVote) return { nights, winner: null, stuck: afterVote };
     }
 
     const after = checkVictory(game);
@@ -211,5 +242,39 @@ describe('des parties entieres jouees en autonomie', () => {
       const uniques = roles.filter((r) => UNIQUE_ROLES.includes(r)).length;
       expect(uniques).toBeLessThanOrEqual(14);
     }
+  });
+});
+
+describe('un balayage large ne casse jamais', () => {
+  it('toute la plage de joueurs, sur plusieurs graines', () => {
+    const problems: string[] = [];
+    for (let count = 3; count <= 28; count++) {
+      for (let seed = 1; seed <= 20; seed++) {
+        const out = playOne(count, seed * 977 + count);
+        if (out.stuck) problems.push(`${count} joueurs, graine ${seed} : ${out.stuck}`);
+      }
+    }
+    expect(problems, problems.slice(0, 5).join(' | ')).toEqual([]);
+  });
+
+  it('le jour peut ne condamner personne, sans blocage', () => {
+    // La moitié des journées se terminent sur « Personne » : le Bouc Émissaire
+    // et l'absence de majorité ne doivent pas figer la partie.
+    const problems: string[] = [];
+    for (let seed = 1; seed <= 20; seed++) {
+      const rand = rng(seed * 31);
+      const roles = table(8, rand);
+      let g: Game = createGame(names(8), seed, roles);
+      for (let night = 0; night < 10 && !checkVictory(g); night++) {
+        const alive = g.players.filter((p) => p.alive);
+        if (alive.length === 0) break;
+        g = resolveVote(g, {});
+        if (checkVictory(g)) break;
+        g = startNextNight(g);
+      }
+      const broken = verify(g, 'journées vides');
+      if (broken) problems.push(`graine ${seed} : ${broken}`);
+    }
+    expect(problems, problems.slice(0, 3).join(' | ')).toEqual([]);
   });
 });

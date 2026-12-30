@@ -80,7 +80,7 @@ bash scripts/deploy.sh
 
 ## Tests
 
-Huit fichiers, 211 cas : rôles, distribution, moteur, narration, séquence,
+Huit fichiers, 223 cas : rôles, distribution, moteur, narration, séquence,
 robustesse, interface, parties autonomes.
 
 La suite de robustesse joue comme un casseur : tirage sur toute la plage,
@@ -141,3 +141,28 @@ Deux défauts d'interface sont sortis de ce travail :
 
 `hasAliveRole` regarde la carte **effective**, pas la carte de départ : sans ça,
 la Servante Dévouée endossait un blason sans en jouer le pouvoir.
+
+### Ce que les parties autonomes ont encore casse
+
+Un balayage de toute la plage de joueurs, vingt graines par taille, avec des
+invariants vérifiés à chaque pas, a sorti six défauts.
+
+- **La nuit citait un vivant comme mort.** Le Marionnettiste prend le coup à sa
+  marionnette et reste en jeu, mais son nom partait quand même dans la liste du
+  jour. Il présentait donc un joueur vivant comme mort.
+- **La nuit citait deux fois la meme victime.** La Sorcière peut empoisonner
+  celle que les Loups ont désignée : une seule mort, deux fois le meme nom.
+- **Le Marionnettiste gardait son vote.** Au livret, choqué, il « ne peut plus
+  parler mais peut communiquer par gestes et voter ». Il votait comme l'Idiot.
+- **Le vote tuait sa marionnette.** La marionnette ne prend que le coup des
+  Loups, la nuit. Au livret, désigné au vote, « il est définitivement éliminé »,
+  dès la première fois.
+- **La Servante ne pouvait pas devenir Louve.** Le livret prévient qu'elle peut
+  « récupérer un rôle à pouvoir ou un Loup-Garou ». Le Loup n'a pas de pouvoir au
+  sens du jeu, donc la branche manquait.
+- **La table pouvait se vider sans s'arreter.** Quand le dernier Loup et le
+  dernier Villageois tombent la meme nuit, plus personne ne joue : la partie
+ déclarait un match nul au lieu de boucler à l'infini.
+
+Deux champs du jour n'etaient lus nulle part, `tie` et `secondVote`. Retirés :
+un état que rien ne lit est un état qui ment.
