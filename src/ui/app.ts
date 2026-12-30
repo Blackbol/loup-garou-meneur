@@ -4,7 +4,10 @@ import { MIN_PLAYERS, MAX_PLAYERS, stock, tableProblem } from '../core/deal';
 import {
   createGame,
   resolveNight,
-  resolveVote,
+  splitVote,
+  condemnPlayer,
+  jugeSecondVote,
+  jugeCanSecondVote,
   startNextNight,
   setWolfTarget,
   witchHeal,
@@ -25,7 +28,7 @@ import {
   voteAnnouncement,
   VOTE_SIGNAL,
 } from '../core/narration';
-import { createSpeech, speakLines, type Speech } from '../speech';
+import { createSpeech, speakLines, listVoices, type Speech } from '../speech';
 import { saveGame, loadGame, clearGame } from '../storage';
 
 /**
@@ -35,7 +38,7 @@ import { saveGame, loadGame, clearGame } from '../storage';
  * compter les doigts au vote.
  */
 
-type Screen = 'accueil' | 'noms' | 'role' | 'nuit' | 'jour' | 'fin';
+type Screen = 'accueil' | 'noms' | 'role' | 'nuit' | 'jour' | 'fin' | 'reglages';
 type BeatPhase = 'annonce' | 'action' | 'attente';
 
 interface Confirm {
@@ -72,8 +75,13 @@ interface State {
   tableError: string | null;
   /** Rôle touché sur l'écran de distribution, avant confirmation. */
   rolePick: RoleId | null;
-  /** Doigts pointés sur chaque candidat, au vote du village. */
-  ballot: Record<string, number>;
+  /**
+   * Mode du vote : « designate » pour taper le condamné, « exAequo » pour
+   * déclarer un village partagé et choisir les ex æquo.
+   */
+  voteMode: 'designate' | 'exAequo';
+  /** Joueurs déclarés à égalité, avant le deuxième vote. */
+  exAequoPick: string[];
 }
 
 const state: State = {
@@ -96,7 +104,8 @@ const state: State = {
   spoken: '',
   rolePick: null,
   tableError: null,
-  ballot: {},
+  voteMode: 'designate',
+  exAequoPick: [],
 };
 
 /**
@@ -175,6 +184,26 @@ function roleCard(role: RoleId): HTMLElement {
   card.append(img);
   card.append(el('figcaption', 'role-name', ROLE_BY_ID[role].name));
   return card;
+}
+
+/**
+ * Bouton de blason pour la distribution : l'image d'abord, le nom ensuite.
+ * Le joueur choisit son blason en le voyant, pas en lisant une liste de mots.
+ */
+function roleButton(role: RoleId, left: number, onPick: () => void): HTMLButtonElement {
+  const b = el('button', 'pick-art btn') as HTMLButtonElement;
+  b.type = 'button';
+  const img = document.createElement('img');
+  img.className = 'role-art role-art-sm';
+  img.src = `${import.meta.env.BASE_URL}roles/${role}.svg`;
+  img.alt = '';
+  img.width = 44;
+  img.height = 55;
+  img.loading = 'lazy';
+  b.append(img);
+  b.append(el('span', 'pick-label', ROLE_BY_ID[role].name + (left > 1 ? ` (${left})` : '')));
+  b.addEventListener('click', onPick);
+  return b;
 }
 
 function header(title: string, subtitle = ''): HTMLElement {
@@ -273,6 +302,12 @@ function renderAccueil(): HTMLElement {
       render();
     }, 'primary'),
   );
+  acts.append(
+    button('Réglages de la voix', () => {
+      state.screen = 'reglages';
+      render();
+    }, 'ghost'),
+  );
   if (saved) {
     acts.append(
       button('Reprendre la partie', () => {
@@ -361,9 +396,7 @@ function renderRole(): HTMLElement {
     const stockList = stock(state.claimed);
     const grid = el('div', 'picker');
     for (const entry of stockList) {
-      const role = ROLE_BY_ID[entry.id];
-      const left = entry.left > 1 ? ` (${entry.left})` : '';
-      grid.append(button(`${role.name}${left}`, () => {
+      grid.append(roleButton(entry.id, entry.left, () => {
         const role2 = ROLE_BY_ID[entry.id];
         state.rolePick = entry.id;
         render();
@@ -392,7 +425,7 @@ function renderRole(): HTMLElement {
           }
           render();
         }, roleCard(entry.id));
-      }, 'ghost'));
+      }));
     }
     body.append(el('p', 'note', 'Ce que la boîte contient encore.'));
     body.append(grid);
@@ -690,108 +723,213 @@ function renderJour(): HTMLElement {
     body.append(el('p', 'note', `${dead.name} était ${ROLE_BY_ID[dead.role].name}.`));
   }
 
-  // Le vote se règle à main levée : chaque joueur pointe du doigt celui qu'il
-  // souhaite éliminer. Le meneur voit les doigts, le compteur les compte. Il n'y
-  // a pas de vote pour « personne » : au livret, un village partagé fait un
-  // deuxième vote, pas un abstention.
+  // Le vote se règle à main levée : le meneur est le seul à voir les doigts.
+  // Il tape donc le joueur que le village condamne. Pas de compte à saisir, et
+  // pas de vote pour « personne » : au livret, un village partagé fait un
+  // deuxième vote, pas une abstention.
   const alive = game.players.filter((p) => p.alive);
-  const second = game.day.tie;
-  const candidates = second ? game.day.exAequo : alive.map((p) => p.name);
+  const second = game.day.round >= 2;
+  const candidates = game.day.tie ? game.day.exAequo : alive.map((p) => p.name);
 
   sayOnce('vote-signal', [VOTE_SIGNAL]);
-  body.append(el('p', 'note', second
-    ? `Le village s'est partagé entre ${game.day.exAequo.join(' et ')}.`
-    : 'Comptez les doigts pointés, un appui par doigt.'));
+  body.append(el('p', 'note', game.day.tie
+    ? `Le village s'est partagé entre ${game.day.exAequo.join(' et ')}. Deuxième vote, sans débat.`
+    : second
+      ? 'Deuxième vote, sans débat.'
+      : 'Tapez le joueur que le village condamne.'));
 
-  const pick = el('div', 'vote-pick');
-  for (const name of candidates) {
-    const n = state.ballot[name] ?? 0;
-    pick.append(button(n ? `${name} : ${n}` : name, () => {
-      state.ballot[name] = n + 1;
+  // Le partage se déclare : le meneur voit les doigts se répartir, l'écran ne
+  // peut pas le deviner. Sans ce geste, l'égalité du livret serait perdue.
+  if (!second && state.voteMode === 'designate') {
+    body.append(button('Le village s’est partagé', () => {
+      state.voteMode = 'exAequo';
+      state.exAequoPick = [];
       render();
     }, 'ghost'));
   }
-  if (Object.keys(state.ballot).length > 0) {
-    pick.append(button('Effacer les voix', () => {
-      ask('Confirmer : effacer le compte ?', () => {
-        state.ballot = {};
+
+  if (state.voteMode === 'exAequo') {
+    body.append(el('p', 'note', 'Tapez les joueurs à égalité, puis validez.'));
+    const grid = el('div', 'picker');
+    for (const name of alive.map((p) => p.name)) {
+      const on = state.exAequoPick.includes(name);
+      grid.append(button(on ? `${name} ✓` : name, () => {
+        state.exAequoPick = on
+          ? state.exAequoPick.filter((n) => n !== name)
+          : [...state.exAequoPick, name];
         render();
-      });
-    }, 'ghost'));
+      }, on ? 'primary' : 'ghost'));
+    }
+    body.append(grid);
+    if (state.exAequoPick.length >= 2) {
+      body.append(button('Valider l’égalité', () => {
+        ask('Confirmer : le village s’est partagé ?', () => {
+          state.game = splitVote(state.game!, state.exAequoPick);
+          announce(voteAnnouncement(state.game));
+          state.voteMode = 'designate';
+          state.exAequoPick = [];
+          persist();
+          render();
+        });
+      }, 'primary'));
+    }
+  } else {
+    const pick = el('div', 'vote-pick');
+    for (const name of candidates) {
+      pick.append(button(name, () => {
+        ask(`Confirmer : ${name} est éliminé par le village ?`, () => {
+          state.game = condemnPlayer(state.game!, name);
+          announce(voteAnnouncement(state.game));
+          persist();
+          offerServantThen(closeVote);
+        });
+      }, 'ghost'));
+    }
+    body.append(pick);
   }
-  body.append(pick);
 
-  const counted = Object.entries(state.ballot).filter(([, n]) => n > 0);
-  const max = counted.reduce((m, [, n]) => Math.max(m, n), 0);
-  const leaders = counted.filter(([, n]) => n === max).map(([name]) => name);
-  const leader = leaders.length === 1 ? leaders[0]! : null;
+  wrap.append(body);
+  return wrap;
+}
 
-  // La Servante Dévouée dévoile son blason quand le village élimine un joueur,
-  // avant que son rôle ne soit révélé : elle endosse le blason pris.
-  const servant = game.players.find((p) => p.alive && p.role === 'servante-devouee');
-  const target = leader ? game.players.find((p) => p.name === leader) : undefined;
-  // Un Loup-Garou n'a pas de pouvoir au sens du jeu, mais son blason se prend :
-  // au livret, la Servante peut devenir Louve et le meneur est prévenu.
-  const takesBlason = target && (hasPower(target.role) || target.role === LOUP_GAROU_ID);
-  if (servant && target && target.alive && target.name !== servant.name && takesBlason) {
-    body.append(el('p', 'note', 'La Servante Dévouée peut endosser le blason du condamné, avant sa révélation.'));
-    body.append(button('La Servante Dévouée prend son blason', () => {
-      ask(`Confirmer : ${servant.name} endosse le rôle de ${target.name} ?`, () => {
-        state.game = servantTakeRole(state.game!, servant.name, target.name);
-        persist();
-        announce([`${servant.name} endosse le blason de ${target.name}.`]);
-        render();
-      });
-    }, 'ghost'));
+/**
+ * La Servante Dévouée peut endosser le blason du condamné, avant sa révélation.
+ * Elle n'agit que si le village a bien éliminé quelqu'un à pouvoir.
+ */
+function offerServantThen(next: () => void): void {
+  const g = state.game!;
+  const servant = g.players.find((p) => p.alive && p.role === 'servante-devouee');
+  const out = g.day.votedOut ? g.players.find((p) => p.name === g.day.votedOut) : undefined;
+  if (servant && out && (hasPower(out.role) || out.role === LOUP_GAROU_ID)) {
+    ask(`${servant.name} endosse-t-il le blason de ${out.name} ?`, () => {
+      state.game = servantTakeRole(state.game!, servant.name, out.name);
+      announce([`${servant.name} endosse le blason de ${out.name}.`]);
+      persist();
+      next();
+    });
+    return;
+  }
+  next();
+}
+
+/** Fin de la journée : deuxième vote exigé, victoire, ou nuit suivante. */
+function closeVote(): void {
+  // Le Juge Bègue peut exiger un deuxième vote, sans débat, immédiatement.
+  if (jugeCanSecondVote(state.game!)) {
+    ask('Le Juge Bègue a-t-il demandé un deuxième vote ?', () => {
+      state.game = jugeSecondVote(state.game!);
+      announce(['Un deuxième vote a lieu, sans débat.']);
+      persist();
+      render();
+    });
+    return;
   }
 
-  body.append(el('p', 'note', counted.length === 0
-    ? 'Aucun doigt compté pour l’instant.'
-    : (leader
-      ? `${leader} a recueilli ${state.ballot[leader] ?? 0} doigt${(state.ballot[leader] ?? 0) > 1 ? 's' : ''}.`
-      : 'Le compte est partagé.')));
+  const winner = checkVictory(state.game!);
+  if (winner) {
+    state.game = { ...state.game!, winner };
+    state.screen = 'fin';
+    announce(victoryAnnouncement(winner));
+  } else {
+    state.game = startNextNight(state.game!);
+    state.screen = 'nuit';
+    state.beatIndex = 0;
+    state.beatPhase = 'annonce';
+    startNight();
+  }
+
+  state.vote = {};
+  state.voteMode = 'designate';
+  state.exAequoPick = [];
+  persist();
+  render();
+}
+
+/* ----------------------------------------------------------------- fin */
+
+/**
+ * Réglages de la voix du compte.
+ *
+ * Le téléphone parle tout seul, mais chaque mobile propose des voix
+ * différentes, et certaines sont plates. Le meneur choisit la sienne, règle
+ * la vitesse, ou coupe complètement la parole. Rien ne quitte l'appareil.
+ */
+function renderReglages(): HTMLElement {
+  const wrap = el('main', 'screen');
+  wrap.append(header('Réglages de la voix', 'Ce que le compte dit à voix haute'));
+  const body = el('div', 'card');
+
+  if (!speech.supported) {
+    body.append(el('p', 'note',
+      'Ce navigateur ne sait pas parler. Les annonces restent écrites à l’écran.'));
+    wrap.append(body);
+    return wrap;
+  }
+
+  const on = el('label', 'switch');
+  const box = el('input', 'check') as HTMLInputElement;
+  box.type = 'checkbox';
+  box.checked = speech.enabled;
+  box.addEventListener('change', () => {
+    speech.setEnabled(box.checked);
+    render();
+  });
+  on.append(box, el('span', '', 'Lire les annonces à voix haute'));
+  body.append(on);
+
+  const voices = listVoices();
+  if (voices.length > 0) {
+    const label = el('label', 'field-label', 'Voix du compte');
+    const select = el('select', 'select') as HTMLSelectElement;
+    for (const v of voices) {
+      const opt = document.createElement('option');
+      opt.value = v.voiceURI;
+      opt.textContent = `${v.name} (${v.lang})`;
+      if (v.voiceURI === (speech.voiceUri || '')) opt.selected = true;
+      select.append(opt);
+    }
+    select.addEventListener('change', () => {
+      speech.setVoice(select.value);
+      // On fait entendre le choix tout de suite : sans ça, il faut attendre
+      // la prochaine annonce pour savoir si la voix convient.
+      speakLines(speech, ['Le village se réveille, tout le monde ouvre les yeux.']);
+    });
+    body.append(label, select);
+  } else {
+    body.append(el('p', 'note', 'Aucune voix n’est encore listée par le navigateur.'));
+  }
+
+  const speedLabel = el('label', 'field-label', `Vitesse : ${speech.rate.toFixed(2)}`);
+  const slider = el('input', 'range') as HTMLInputElement;
+  slider.type = 'range';
+  slider.min = '0.5';
+  slider.max = '2';
+  slider.step = '0.05';
+  slider.value = String(speech.rate);
+  slider.addEventListener('change', () => {
+    speech.setRate(Number(slider.value));
+    speedLabel.textContent = `Vitesse : ${speech.rate.toFixed(2)}`;
+    speakLines(speech, ['Le village se réveille, tout le monde ouvre les yeux.']);
+  });
+  body.append(speedLabel, slider);
 
   const acts = el('div', 'actions');
   acts.append(
-    button('Dépouiller', () => {
-      ask('Confirmer le vote ?', () => {
-        const before = state.game!;
-        state.game = resolveVote(before, state.ballot);
-        state.ballot = {};
-        // La fin du vote se dit ici : le condamné, le partage, ou le Bouc qui
-        // se sacrifie. La réplique vit dans la narration, pas dans l'écran.
-        announce(voteAnnouncement(state.game));
-        persist();
-        // Un partage ouvre un deuxième vote : la journée continue, la nuit n'arrive pas.
-        if (state.game.day.tie) {
-          render();
-          return;
-        }
-        const winner = checkVictory(state.game);
-        if (winner) {
-          state.game = { ...state.game, winner };
-          state.screen = 'fin';
-          announce(victoryAnnouncement(winner));
-        } else {
-          state.game = startNextNight(state.game);
-          state.screen = 'nuit';
-          state.beatIndex = 0;
-          state.beatPhase = 'annonce';
-          startNight();
-        }
-        state.vote = {};
-        state.ballot = {};
-        persist();
-        render();
-      });
+    button('Écouter un extrait', () => {
+      speakLines(speech, [
+        'C’est le matin. Le village se réveille, tout le monde ouvre les yeux.',
+        'Maintenant, le village se concerte et vote pour éliminer une personne.',
+      ]);
+    }, 'ghost'),
+    button('Retour', () => {
+      state.screen = state.game ? (state.game.winner ? 'fin' : 'accueil') : 'accueil';
+      render();
     }, 'primary'),
   );
   body.append(acts);
   wrap.append(body);
   return wrap;
 }
-
-/* ----------------------------------------------------------------- fin */
 
 function renderFin(): HTMLElement {
   const wrap = el('main', 'screen');
@@ -830,6 +968,7 @@ function render() {
     : state.screen === 'role' ? renderRole()
     : state.screen === 'nuit' ? renderNuit()
     : state.screen === 'jour' ? renderJour()
+    : state.screen === 'reglages' ? renderReglages()
     : renderFin();
   root.append(view);
 

@@ -119,6 +119,8 @@ export interface DayState {
   tie: boolean;
   /** Les joueurs à égalité, candidats du deuxième vote. */
   exAequo: string[];
+  /** Tour de vote en cours : 1 au premier vote, 2 au deuxième. */
+  round: number;
 }
 
 export interface Game {

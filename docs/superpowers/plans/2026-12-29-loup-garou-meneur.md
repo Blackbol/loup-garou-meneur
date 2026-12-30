@@ -317,9 +317,16 @@ nulle part. Retirés. Un état que rien ne lit est un état qui ment.
 
 ### Ce qui reste hors modèle, et pourquoi
 
-Le vote se règle à main levée et le compteur ne note qu'un résultat. Deux pouvoirs
-parlent de plusieurs bulletins : le deuxième vote du Juge Bègue, et la désignation
-du Bouc Émissaire (« qui votera ou ne votera pas »). Ils n'ont pas de traduction
-fidèle dans un résultat unique. Le Juge Bègue montre son signe la nuit ; le meneur
-note ensuite le résultat, y compris un autre. Aucune pièce d'interface n'a été
+Le vote se règle à main levée et le compteur est le meneur : il tape le joueur
+que le village condamne. Cette désignation directe a réglé deux des trois cas
+difficiles. Le Bouc Émissaire et le partage d'égalité tiennent, parce que le
+meneur déclare le partage au lieu de le recompter.
+
+Reste la désignation du Bouc Émissaire « qui votera ou ne votera pas », pendant
+la nuit : c'est une intention annoncée avant le vote, pas un résultat. Le modèle
+n'a pas de place pour une intention nocturne, et aucune pièce d'interface n'a été
 ajoutée pour habiller un pouvoir que le compteur ne peut pas jouer.
+
+Le deuxième vote du Juge Bègue, lui, est branché : le compteur peut le demander
+après le vote du village, et « un deuxième vote a lieu immédiatement et sans
+débats », sans ex æquo.

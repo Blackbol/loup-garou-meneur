@@ -7,7 +7,10 @@ import {
   nightSteps,
   startNextNight,
   resolveNight,
-  resolveVote,
+  condemnPlayer,
+  splitVote,
+  jugeSecondVote,
+  jugeCanSecondVote,
   checkVictory,
   setWolfTarget,
   monkeyInspect,
@@ -204,8 +207,8 @@ describe('résolution de la nuit', () => {
 });
 
 describe('vote du village', () => {
-  it('élimine le joueur qui recueille la majorité', () => {
-    const g = resolveVote(game(), { E: 7 });
+  it('élimine le joueur que le village condamne', () => {
+    const g = condemnPlayer(game(), 'E');
     expect(g.players.find((p) => p.name === 'E')!.alive).toBe(false);
     expect(g.day.votedOut).toBe('E');
   });
@@ -213,30 +216,31 @@ describe('vote du village', () => {
   // Le livret, page 18 : « En cas d'égalité, un deuxième vote a lieu sans
   // débat, uniquement contre les ex æquo. S'il y a une nouvelle égalité,
   // aucun des joueurs n'est éliminé. » Le vote désigne toujours un joueur :
-  // il n'existe pas de vote pour « personne ».
-  // Quatre doigts pointent E, quatre pointent F : le village est partagé.
-  const SPLIT: Record<string, number> = { E: 4, F: 4 };
+  // il n'existe pas de vote pour « personne ». Le meneur voit les doigts se
+  // répartir et le déclare ; l'écran restreint ensuite le vote aux ex æquo.
+  const SPLIT = ['E', 'F'];
 
   it('un village partagé ouvre un second vote, sans débat', () => {
-    const g = resolveVote(game(), SPLIT);
+    const g = splitVote(game(), SPLIT);
     expect(g.day.tie).toBe(true);
     expect(g.day.exAequo.slice().sort()).toEqual(['E', 'F']);
     expect(g.day.voteDone).toBe(false);
+    expect(g.day.round).toBe(2);
     // Personne n'est encore condamné : le deuxième vote décide.
     expect(g.players.every((p) => p.alive)).toBe(true);
   });
 
   it('le second vote tranche et condamne', () => {
-    const g1 = resolveVote(game(), SPLIT);
-    const g2 = resolveVote(g1, { E: 5, F: 2 });
+    const g1 = splitVote(game(), SPLIT);
+    const g2 = condemnPlayer(g1, 'E');
     expect(g2.day.votedOut).toBe('E');
     expect(g2.players.find((p) => p.name === 'E')!.alive).toBe(false);
     expect(g2.day.voteDone).toBe(true);
   });
 
   it('une nouvelle égalité ne retire personne', () => {
-    const g1 = resolveVote(game(), SPLIT);
-    const g2 = resolveVote(g1, { E: 3, F: 3 });
+    const g1 = splitVote(game(), SPLIT);
+    const g2 = splitVote(g1, ['E', 'F']);
     expect(g2.day.votedOut).toBeNull();
     expect(g2.day.voteDone).toBe(true);
     expect(g2.players.every((p) => p.alive)).toBe(true);
@@ -248,10 +252,12 @@ describe('vote du village', () => {
       'bouc-emissaire', 'voyante', 'sorciere', 'chasseur', 'simple-villageois',
     ];
     const g = game(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], forced);
-    const g2 = resolveVote(g, { E: 4, F: 4 });
+    const g2 = splitVote(g, ['E', 'F']);
     // D est le Bouc Émissaire : il se sacrifie quand le village est partagé.
     expect(g2.day.votedOut).toBe('D');
     expect(g2.players.find((p) => p.name === 'D')!.alive).toBe(false);
+    // Le Bouc tranche : aucun deuxième vote ne s'ouvre derrière lui.
+    expect(jugeCanSecondVote(g2)).toBe(false);
   });
 
   it('gracie l’Idiot du Village à sa première exécution', () => {
@@ -260,7 +266,7 @@ describe('vote du village', () => {
       'idiot-du-village', 'voyante', 'sorciere', 'chasseur', 'simple-villageois',
     ];
     const g = game(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], forced);
-    const g2 = resolveVote(g, { D: 7 });
+    const g2 = condemnPlayer(g, 'D');
     expect(g2.players.find((p) => p.name === 'D')!.alive).toBe(true);
     expect(g2.players.find((p) => p.name === 'D')!.cannotVote).toBe(true);
   });
@@ -271,15 +277,38 @@ describe('vote du village', () => {
       'idiot-du-village', 'voyante', 'sorciere', 'chasseur', 'simple-villageois',
     ];
     const g = game(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], forced);
-    const g1 = resolveVote(g, { D: 7 });
-    const g2 = resolveVote(g1, { D: 7 });
+    const g1 = condemnPlayer(g, 'D');
+    const g2 = condemnPlayer(g1, 'D');
     expect(g2.players.find((p) => p.name === 'D')!.alive).toBe(false);
   });
 
   it('laisse le Chasseur emporter un joueur avec lui', () => {
-    const g = chasseurShot(resolveVote(game(), { G: 7 }), 'A');
+    const g = chasseurShot(condemnPlayer(game(), 'G'), 'A');
     expect(g.players.find((p) => p.name === 'G')!.alive).toBe(false);
     expect(g.players.find((p) => p.name === 'A')!.alive).toBe(false);
+  });
+
+  // Le Juge Bègue, livret page 18 : « il peut signifier au meneur sa volonté
+  // qu'un deuxième vote ait lieu... un deuxième vote a lieu immédiatement et
+  // sans débats. » Pas d'ex æquo : tout le village revote.
+  const JUGE: RoleId[] = [
+    'loup-garou', 'loup-garou', 'loup-garou',
+    'juge-beugle', 'voyante', 'sorciere', 'chasseur', 'simple-villageois',
+  ];
+
+  it('le Juge Bègue peut demander un deuxième vote', () => {
+    const g = game(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], JUGE);
+    expect(jugeCanSecondVote(g)).toBe(true);
+    const g2 = jugeSecondVote(g);
+    expect(g2.day.round).toBe(2);
+    expect(g2.day.tie).toBe(false);
+    expect(g2.day.exAequo).toEqual([]);
+    expect(g2.day.voteDone).toBe(false);
+    expect(jugeCanSecondVote(g2)).toBe(false);
+  });
+
+  it('sans Juge Bègue en jeu, aucun deuxième vote forcé', () => {
+    expect(jugeCanSecondVote(game())).toBe(false);
   });
 });
 
@@ -353,7 +382,7 @@ describe('les blasons posés au centre de la table', () => {
     expect(createGame(['A', 'B', 'C', 'D'], 1).centerBlasons).toHaveLength(3);
   });
 
-  it('ne propose que des Villageois dotés d un pouvoir', () => {
+  it('ne propose que des Villageois dotés d’un pouvoir', () => {
     for (const seed of [1, 2, 3, 42, 99]) {
       for (const id of createGame(['A', 'B', 'C', 'D', 'E'], seed).centerBlasons) {
         const role = ROLE_BY_ID[id];
@@ -363,7 +392,7 @@ describe('les blasons posés au centre de la table', () => {
     }
   });
 
-  it('exclut Cupidon, le Marionnettiste, la Servante Dévouée et l Idiot du Village', () => {
+  it('exclut Cupidon, le Marionnettiste, la Servante Dévouée et l’Idiot du Village', () => {
     const forbidden: RoleId[] = ['cupidon', 'marionnettiste', 'servante-devouee', 'idiot-du-village'];
     for (const seed of [1, 5, 17, 256]) {
       const pool = createGame(['A', 'B', 'C', 'D', 'E'], seed).centerBlasons;
@@ -532,13 +561,13 @@ describe('la table peut se vider sans boucler', () => {
 });
 
 describe('la Servante Dévouée peut endosser un Loup-Garou', () => {
-  it('endosse le blason d un Loup éliminé par le village', () => {
+  it('endosse le blason d’un Loup éliminé par le village', () => {
     const forced: RoleId[] = [
       'loup-garou', 'loup-garou', 'loup-garou',
       'voyante', 'servante-devouee', 'cupidon', 'chasseur', 'simple-villageois',
     ];
     let g = createGame(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], 1, forced);
-    // Le village condamne un Loup : au livret, la Servante peut recuperer son
+    // Le village condamne un Loup : au livret, la Servante peut récupérer son
     // blason. Le meneur est prévenu qu'elle peut devenir un Loup.
     g = killPlayer(g, 'A');
     g = servantTakeRole(g, 'E', 'A');
@@ -563,7 +592,7 @@ describe('la marionnette ne prend que le coup des Loups', () => {
   it('le vote du village le tue des la premiere désignation', () => {
     let g = withPuppet();
     // D est le Marionnettiste dans PUPPET.
-    g = resolveVote(g, { D: 7 });
+    g = condemnPlayer(g, 'D');
     const puppet = g.players.find((p) => p.name === 'D')!;
     // Au livret : « s'il est désigné pendant le vote du village ... il est
     // définitivement éliminé ». La marionnette ne le protege pas au vote.
@@ -590,21 +619,18 @@ describe('la marionnette ne prend que le coup des Loups', () => {
   });
 });
 
-describe('l Idiot du Village tombé deux fois au vote est éliminé', () => {
+describe('l’Idiot du Village tombé deux fois au vote est éliminé', () => {
   it('la seconde désignation le tue', () => {
     const IDIOT: RoleId[] = [
       'loup-garou', 'loup-garou', 'loup-garou',
       'idiot-du-village', 'voyante', 'cupidon', 'chasseur', 'simple-villageois',
     ];
     let g = createGame(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], 1, IDIOT);
-    // Sept doigts pointent D : il ne se dénonce pas lui-même.
-    const SEVEN: Record<string, number> = { D: 7 };
-
-    // D est l'Idiot du Village dans IDIOT.
-    g = resolveVote(g, SEVEN);
+    // D est l'Idiot du Village dans IDIOT, et le village le condamne.
+    g = condemnPlayer(g, 'D');
     expect(g.players.find((p) => p.name === 'D')!.alive).toBe(true); // gracié
     g = startNextNight(g);
-    g = resolveVote(g, SEVEN);
+    g = condemnPlayer(g, 'D');
     expect(g.players.find((p) => p.name === 'D')!.alive).toBe(false);
   });
 });

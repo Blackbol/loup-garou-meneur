@@ -55,16 +55,14 @@ La voix vient de `speechSynthesis` du téléphone, en fr-FR.
   pourquoi.
 - Pas de backend. État dans `localStorage`.
 
-Le vote se compte à main levée : chaque joueur pointe du doigt celui qu'il veut
-éliminer, le compteur note un appui par doigt. Il n'y a pas de vote pour
-« personne » — au livret, chaque joueur désigne un joueur. Un compte partagé ouvre
-un deuxième vote sans débat, limité aux ex æquo ; un second partage ne retire
-personne. Le Bouc Émissaire se sacrifie à la place de ce deuxième vote. La fin du
-vote est annoncée : qui est éliminé, le partage, ou le Bouc.
-
-Hors modèle, et assumé : le deuxième vote demandé par le Juge Bègue pendant la
-nuit, qui additionne deux votes sans débat. Le pouvoir existe dans le moteur mais
-l'écran ne le propose pas.
+Le compteur est le meneur : il est le seul à voir les doigts levés. Il tape le
+joueur que le village condamne, au lieu de faire saisir un compte. Il n'y a pas
+de vote pour « personne » — au livret, chaque joueur désigne un joueur. Un
+partage se déclare (« Le village s'est partagé ») et ouvre un deuxième vote sans
+débat, limité aux ex æquo ; un second partage ne retire personne. Le Bouc
+Émissaire se sacrifie à la place de ce deuxième vote. Le Juge Bègue peut exiger
+un deuxième vote, sans ex æquo. La fin du vote est annoncée : qui est éliminé,
+le partage, ou le Bouc.
 
 ## Brand Commitments
 

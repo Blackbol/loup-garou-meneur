@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { parsePlayerCount } from '../src/ui/app';
+import { loadSpeechSettings } from '../src/speech';
 import { MIN_PLAYERS, MAX_PLAYERS } from '../src/core/deal';
-import { createGame, resolveNight, resolveVote, startNextNight, checkVictory } from '../src/core/engine';
+import { createGame, resolveNight, condemnPlayer, startNextNight, checkVictory } from '../src/core/engine';
 import { saveGame } from '../src/storage';
 
 import type { Game } from '../src/core/types';
@@ -324,7 +325,7 @@ describe("les loups designent une victime chaque nuit", () => {
     expect(saved?.night?.wolfTarget).toBeTruthy();
   });
 
-  it("note la victime des loups aussi la deuxieme nuit", async () => {
+  it("note la victime des loups aussi la deuxième nuit", async () => {
     // Une partie déjà jouée jusqu’à la seconde nuit.
     let game: Game = createGame(['A', 'B', 'C', 'D', 'E', 'F'], 5, [
       'loup-garou', 'loup-garou', 'voyante', 'simple-villageois', 'simple-villageois', 'simple-villageois',
@@ -333,8 +334,8 @@ describe("les loups designent une victime chaque nuit", () => {
     game = { ...game, night: { ...game.night, wolfTarget: prey.name } };
     game = resolveNight(game);
     const alive = game.players.filter((p) => p.alive);
-    // Sept doigts pointent le premier joueur vivant ; il ne se dénonce pas.
-    game = resolveVote(game, { [alive[0]!.name]: alive.length - 1 });
+    // Le village condamne le premier joueur vivant ; il ne se dénonce pas.
+    game = condemnPlayer(game, alive[0]!.name);
     const winner = checkVictory(game);
     if (!winner) game = startNextNight(game);
     expect(game.night.number).toBe(2);
@@ -515,7 +516,7 @@ describe('la carte du rôle est affichée', () => {
     await toFirstNight(app, 3, ['Voyante', 'Loup-Garou', 'Simple Villageois']);
     advanceTo(app, 'La Voyante se réveille');
 
-    // On tape le deuxieme joueur : la Voyante voit la carte d'un autre.
+    // On tape le deuxième joueur : la Voyante voit la carte d'un autre.
     const buttons = [...app.querySelectorAll('.picker button')] as HTMLButtonElement[];
     buttons[1]!.click();
     confirm(app);
@@ -548,6 +549,23 @@ describe('la carte du rôle est affichée', () => {
 /* ------------------------------------------------ vote à main levée */
 
 describe('le vote se règle à main levée', () => {
+  /**
+   * Le compteur tape le joueur que le village condamne, puis confirme.
+   * C'est le meneur qui voit les doigts levés ; le téléphone ne compte rien.
+   */
+  function designate(app: HTMLElement, name: string): void {
+    buttonByText(app, name).click();
+    confirm(app);
+  }
+
+  /** Le village se partage : le meneur le déclare, puis choisit les ex æquo. */
+  function declareSplit(app: HTMLElement, names: string[]): void {
+    buttonByText(app, 'Le village s’est partagé').click();
+    for (const n of names) buttonByText(app, n).click();
+    buttonByText(app, 'Valider l’égalité').click();
+    confirm(app);
+  }
+
   /** Déroule la nuit jusqu'au jour. */
   async function toDay(count: number, roles: string[]): Promise<HTMLElement> {
     const app = await mount();
@@ -600,10 +618,7 @@ describe('le vote se règle à main levée', () => {
     // Huit joueurs, deux Loups : éliminer un Villageois ne gagne pas la partie,
     // et la suite peut donc être lue.
     const day = await toDay(8, ['Loup-Garou', 'Loup-Garou', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois', 'Idiot du Village']);
-    // Un doigt suffit : le compte porte un seul nom, donc une majorité.
-    buttonByText(day, 'Joueur 8').click();
-    buttonByText(day, 'Dépouiller').click();
-    confirm(day);
+    designate(day, 'Joueur 8');
 
     for (let i = 0; i < 400; i++) {
       const text = day.textContent ?? '';
@@ -618,11 +633,8 @@ describe('le vote se règle à main levée', () => {
   it('le Bouc Émissaire se sacrifie quand le village se partage', async () => {
     const spoken = installSpeech();
     const day = await toDay(8, ['Loup-Garou', 'Loup-Garou', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois', 'Bouc Émissaire']);
-    // Un doigt sur deux noms : le compte est partagé, et le Bouc prend le coup.
-    buttonByText(day, 'Joueur 3').click();
-    buttonByText(day, 'Joueur 4').click();
-    buttonByText(day, 'Dépouiller').click();
-    confirm(day);
+    // Le village se partage : le Bouc Émissaire prend le coup à la place.
+    declareSplit(day, ['Joueur 3', 'Joueur 4']);
 
     // Le texte de fin de vote est transitoire : la journée passe à la nuit.
     // On lit donc ce qui a été dit, pas ce qui reste à l’écran.
@@ -648,12 +660,10 @@ describe('le vote se règle à main levée', () => {
     await toFirstNight(app, 8, ['Loup-Garou', 'Loup-Garou', 'Voyante', 'Sorcière', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois', 'Servante Dévouée']);
     const day = await toDayTargeting(app, 'Joueur 5');
 
-    buttonByText(day, 'Joueur 3').click();
-    expect(day.textContent).toContain('La Servante Dévouée prend son blason');
-
-    clickStartingWith(day, 'La Servante Dévouée prend son blason').click();
+    // Le village condamne la Voyante : la Servante propose son blason.
+    designate(day, 'Joueur 3');
+    expect(day.textContent).toContain('endosse-t-il le blason de Joueur 3');
     confirm(day);
-    expect(day.textContent).toContain('endosse le blason');
   });
 
   it('ne fait pas voter chaque joueur un par un', async () => {
@@ -665,22 +675,22 @@ describe('le vote se règle à main levée', () => {
   it('ne propose pas de voter « personne »', async () => {
     const app = await toDay(3, ['Loup-Garou', 'Simple Villageois', 'Simple Villageois']);
     expect(app.querySelector('.vote-pick')).toBeTruthy();
-    // Au livret, chaque joueur pointe un joueur. Il n'y a pas d'abstention.
+    // Au livret, chaque joueur pointe un joueur. Il n'y a pas d'abstention :
+    // un village partagé se déclare, il ne s'abstient pas.
     const names = [...app.querySelectorAll('.vote-pick button')].map((b) => b.textContent);
     expect(names).not.toContain('Personne');
-    expect(buttonByText(app, 'Dépouiller')).toBeTruthy();
+    // Les candidats sont les joueurs vivants, nommés, jamais « personne ».
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.every((n) => /^Joueur \d+$/.test(n ?? ''))).toBe(true);
+    expect(buttonByText(app, 'Le village s’est partagé')).toBeTruthy();
   });
 
   it('condamne celui que le compteur a désigné', async () => {
     const app = await toDay(3, ['Loup-Garou', 'Simple Villageois', 'Simple Villageois']);
-    // On compte un doigt pour le Loup-Garou : la nuit précédente l'a laissé
-    // vivant, et le village l'élimine.
+    // Le compteur tape le premier joueur vivant : la nuit précédente l'a
+    // laissé vivant, et le village l'élimine.
     const pick = [...app.querySelectorAll('.vote-pick button')] as HTMLButtonElement[];
-    pick[0]!.click();
-    expect(app.textContent ?? '').toContain('a recueilli 1 doigt');
-
-    buttonByText(app, 'Dépouiller').click();
-    confirm(app);
+    designate(app, pick[0]!.textContent!);
     expect(app.textContent ?? '').toContain('Plus aucun Loup-Garou');
   });
 
@@ -690,27 +700,23 @@ describe('le vote se règle à main levée', () => {
     await toFirstNight(app, 6, ['Loup-Garou', 'Loup-Garou', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois']);
     const day = await toDayTargeting(app, 'Joueur 6');
 
-    buttonByText(day, 'Joueur 3').click();
-    buttonByText(day, 'Dépouiller').click();
-    confirm(day);
+    designate(day, 'Joueur 3');
 
     // La réplique de fin de vote est dite une fois, puis la nuit reprend.
     expect(spoken.join(' ')).toMatch(/éliminé par le village/);
     expect(spoken.join(' ')).toMatch(/révèle son blason/);
   });
 
-  it('un compte partagé ouvre un deuxième vote, sans débat', async () => {
+  it('un village partagé ouvre un deuxième vote, sans débat', async () => {
     const app = await toDay(4, ['Loup-Garou', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois']);
-    const pick = [...app.querySelectorAll('.vote-pick button')] as HTMLButtonElement[];
-    pick[0]!.click();
-    pick[1]!.click();
-    buttonByText(app, 'Dépouiller').click();
-    confirm(app);
+    // Les deux premiers survivants : le meneur déclare le partage au livret.
+    const first = [...app.querySelectorAll('.vote-pick button')] as HTMLButtonElement[];
+    declareSplit(app, [first[0]!.textContent!, first[1]!.textContent!]);
 
-    // Le compte est effacé et les candidats sont les ex æquo seulement.
-    expect(app.textContent ?? '').toContain('Un deuxième vote a lieu');
+    // Les candidats sont les ex æquo seulement, et le tour est annoncé sans débat.
+    expect(app.textContent ?? '').toContain('Deuxième vote, sans débat');
     const second = [...app.querySelectorAll('.vote-pick button')] as HTMLButtonElement[];
-    expect(second).toHaveLength(2);
+    expect(second.map((b) => b.textContent)).toEqual([first[0]!.textContent, first[1]!.textContent]);
   });
 });
 
@@ -918,5 +924,98 @@ describe('le compteur dit pourquoi une table ne peut pas démarrer', () => {
     expect(app.querySelector('.form-error')).toBeNull();
     expect(app.textContent ?? '').toContain('Nuit 1');
     expect(app.querySelector('.announce')?.textContent).toBeTruthy();
+  });
+});
+
+describe('les réglages de la voix', () => {
+  /** Le téléphone doit pouvoir parler, avec une liste de voix crédible. */
+  function installVoices(list: Array<[string, string]>): string[] {
+    const spoken: string[] = [];
+    const w = window as unknown as Record<string, unknown>;
+    w.speechSynthesis = {
+      getVoices: () => list.map(([name, lang]) => ({
+        name, lang, voiceURI: `${name}@${lang}`, default: false, localService: true,
+      })),
+      speak: (u: { text: string }) => { spoken.push(u.text); },
+      cancel: () => {},
+    };
+    w.SpeechSynthesisUtterance = class {
+      text: string;
+      lang = 'fr-FR';
+      rate = 1;
+      pitch = 1;
+      voice = null;
+      constructor(text: string) { this.text = text; }
+    };
+    return spoken;
+  }
+
+  it('propose de choisir la voix, la vitesse et la parole', async () => {
+    installVoices([['Amelie', 'fr-FR'], ['Google français', 'fr-FR'], ['English', 'en-US']]);
+    const app = await mount();
+    buttonByText(app, 'Réglages de la voix').click();
+
+    expect(app.querySelector('.switch')).toBeTruthy();
+    const options = [...app.querySelectorAll('select option')].map((o) => o.textContent);
+    // Les voix françaises d'abord : c'est un jeu qui se parle en français.
+    expect(options[0]).toContain('Amelie');
+    expect(options.at(-1)).toContain('English');
+    expect(app.querySelector('.range')).toBeTruthy();
+  });
+
+  it('coupe la parole quand le meneur le demande', async () => {
+    installVoices([['Amelie', 'fr-FR']]);
+    const app = await mount();
+    buttonByText(app, 'Réglages de la voix').click();
+
+    const box = app.querySelector('.switch .check') as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    box.checked = false;
+    box.dispatchEvent(new Event('change'));
+
+    const raw = window.localStorage.getItem('loup-garou-meneur:voix:v1');
+    expect(JSON.parse(raw ?? '{}').enabled).toBe(false);
+  });
+
+  it('garde le choix de voix entre deux ouvertures', async () => {
+    installVoices([['Amelie', 'fr-FR'], ['Google français', 'fr-FR']]);
+    const app = await mount();
+    buttonByText(app, 'Réglages de la voix').click();
+
+    const select = app.querySelector('select') as HTMLSelectElement;
+    select.value = 'Google français@fr-FR';
+    select.dispatchEvent(new Event('change'));
+
+    // Le choix est écrit : il survivra au rechargement du téléphone.
+    expect(loadSpeechSettings().voiceUri).toBe('Google français@fr-FR');
+  });
+
+  it('ne casse pas un stockage de voix illisible', async () => {
+    installVoices([['Amelie', 'fr-FR']]);
+    window.localStorage.setItem('loup-garou-meneur:voix:v1', '{pas-du-json');
+    const app = await mount();
+    buttonByText(app, 'Réglages de la voix').click();
+    expect(app.querySelector('.switch')).toBeTruthy();
+  });
+});
+
+describe('les blasons au choix du rôle', () => {
+  it('montre le blason, pas seulement le nom', async () => {
+    const app = await mount();
+    setCount(app, '4');
+    buttonByText(app, 'Entrer les noms').click();
+    buttonByText(app, 'Commencer la partie').click();
+    buttonByText(app, 'Je suis Joueur 1, rentrer mon rôle').click();
+
+    const picks = [...app.querySelectorAll('.picker .pick-art')] as HTMLButtonElement[];
+    expect(picks.length).toBeGreaterThan(1);
+    // Chaque bouton porte une image : le joueur reconnaît le rôle d'un coup d'œil.
+    for (const b of picks) {
+      const img = b.querySelector('img');
+      expect(img).toBeTruthy();
+      expect((img as HTMLImageElement).src).toMatch(/roles\/[a-z-]+\.svg$/);
+    }
+    // Le nom reste lisible : l'image ne remplace pas le texte.
+    expect(picks[0]!.textContent).toMatch(/\p{Lu}/u);
   });
 });

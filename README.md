@@ -32,9 +32,10 @@ Site publié : <https://blackbol.github.io/loup-garou-meneur/>
    | Le Colosse riposte | n'apparaît que s'il a été mordu | il pointe un Loup-Garou, 5 s |
    | Le village s'éveille | l'annonce, 3 s | rien |
 
-4. **Le jour** — le compteur annonce les morts avec leur blason. Le vote se
-   compte à main levée : chaque joueur pointe du doigt celui qu'il veut éliminer,
-   le compteur note un appui par doigt, puis dépouille. Il n'y a pas de vote pour
+4. **Le jour** — le compteur annonce les morts avec leur blason, puis mène le
+   conseil. Le vote se règle à main levée : le compteur voit les doigts levés et
+   tape le joueur que le village condamne. Si les doigts se répartent, il déclare
+   le village partagé et ouvre le deuxième vote. Il n'y a pas de vote pour
    « personne », et la fin du vote est annoncée.
 5. **Fin** — victoire des Villageois, des Loups-Garous ou des Amoureux.
 
@@ -166,34 +167,58 @@ invariants vérifiés à chaque pas, a sorti six défauts.
 Deux champs du jour n'étaient lus nulle part, `tie` et `secondVote`. Retirés :
 un état que rien ne lit est un état qui ment.
 
-### Le matin du village, raccourci
+### Le matin du village
 
-La réplique du jour faisait environ 350 caractères : elle racontait le vote que
-le compteur affiche déjà à l’écran. Elle tient désormais en une phrase de plus :
+La réplique du jour faisait environ 350 caractères, parce qu'elle racontait le
+vote que le compteur affiche déjà à l’écran. Elle a d'abord été raccourcie, puis
+remise à son rôle de réplique du meneur.
 
-> C'est le matin, le village se réveille, tout le monde ouvre les yeux. Les
-> Loups-Garous se sont nourris cette nuit : Joueur 4. Chaque joueur mort révèle
-> son blason. Le conseil du village commence.
+> C'est le matin. Le village se réveille, tout le monde ouvre les yeux. Les
+> Loups-Garous se sont nourris cette nuit de Joueur 4. Chaque joueur mort révèle
+> son blason. Le conseil du village commence. Chacun peut défendre son point de
+> vue, mentir sur son blason ou le révéler : la seule chose interdite est de le
+> montrer. Maintenant, le village se concerte et vote pour éliminer une personne.
 
 « Chaque joueur mort révèle son blason » remplace « Ils révèlent leur blason »,
-qui se lisait comme si c'étaient les Loups qui montraient leur carte. Un garde
-de brièveté tient la ligne : moins de 260 caractères.
+qui se lisait comme si c'étaient les Loups qui montraient leur carte. Ce qui a
+été coupé, c'était la répétition de la consigne de vote ; ce qui est revenu,
+c'est ce que le village ne devine pas seul : les règles du débat, puis l'annonce
+qu'il doit se concerter et voter. Le matin tient en 330 caractères.
 
 ### Le vote, repris au livret
 
-Trois défauts tenaient au vote, et un seul les explique : le compteur demandait
-un nom, pas un compte.
+Le compteur est le meneur : il est le seul à voir les doigts levés. Il tape donc
+le joueur que le village condamne, au lieu de faire saisir un compte.
 
 - **« Personne » n'existe pas.** Le livret dit « chaque joueur pointe le doigt
   vers le joueur qu'il souhaite éliminer », et « le joueur qui recueille la
-  majorité des voix est éliminé ». Le bouton a été retiré. Le compteur note un
-  appui par doigt, un par candidat.
-- **Le deuxième vote manquait.** Il avait été supprimé comme « état mort », alors
-  qu'il est officiel : « En cas d'égalité, un deuxième vote a lieu sans débat,
-  uniquement contre les ex æquo. S'il y a une nouvelle égalité, aucun des joueurs
-  n'est éliminé. » Le champ `tie` est revenu, avec `exAequo`.
-- **La fin du vote n'était pas dite.** Le compteur passait du compte à la nuit
-  sans rien annoncer. La réplique vit dans `voteAnnouncement`, et couvre les trois
-  fins : le condamné qui révèle son blason, le partage qui ouvre un second vote,
-  et le second partage qui ne retire personne. Le Bouc Émissaire y a sa ligne,
-  parce qu'il meurt sans être parmi les ex æquo.
+  majorité des voix est éliminé ». Il n'y a pas d'abstention.
+- **Le compte n'est plus saisi.** Le téléphone ne voit pas les doigts. Un nom
+  tapé, une confirmation, et le vote est rendu : plus de grille à remplir, plus
+  de « Effacer les voix », plus de partage à recompter à la main.
+- **Le village partagé se déclare.** Le livret, page 18 : « En cas d'égalité, un
+  deuxième vote a lieu sans débat, uniquement contre les ex æquo. S'il y a une
+  nouvelle égalité, aucun des joueurs n'est éliminé. » Le meneur tape « Le
+  village s'est partagé », choisit les ex æquo, et l'écran restreint le vote
+  suivant à ces joueurs seulement.
+- **Le Juge Bègue a son deuxième vote.** Ce pouvoir existed dans le moteur sans
+  écran : le compteur ne pouvait pas le jouer. Il peut maintenant le demander, et
+  « un deuxième vote a lieu immédiatement et sans débats », sans ex æquo.
+- **La fin du vote est dite.** La réplique vit dans `voteAnnouncement`, et couvre
+  les trois fins : le condamné qui révèle son blason, le partage qui ouvre un
+  second vote, et le second partage qui ne retire personne. Le Bouc Émissaire y a
+  sa ligne, parce qu'il meurt sans être parmi les ex æquo.
+
+### Le choix du rôle, en blasons
+
+Pendant la distribution, chaque rôle se choisit par son blason, pas par son nom
+seul. L'image est dessinée à la main pour ce site : les blasons du livret
+d'Asmodee ne peuvent pas être redistribués sur un site public. Déposer un fichier
+`public/roles/<id>.svg` prend le relais sans toucher au code.
+
+### Les réglages de la voix
+
+L'accueil propose « Réglages de la voix » : activer ou couper la parole, choisir
+la voix que le navigateur propose, régler la vitesse, et écouter un extrait. Le
+choix tient dans `localStorage`, rien ne quitte le téléphone. Un stockage
+illisible retombe sur les valeurs par défaut au lieu de casser l'écran.

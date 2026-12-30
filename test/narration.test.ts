@@ -87,19 +87,23 @@ describe('annonces du jour', () => {
     expect(dayAnnouncements(game).join(' ')).toMatch(/ours/i);
   });
 
-  it('ne redit pas le matin du village', () => {
+  it('dit le matin, puis annonce la concertation et le vote', () => {
     const game = resolveNight(setWolfTarget(g(), 'E'));
     const text = dayAnnouncements(game).join(' ');
-    // Le vote se voit a l’écran : la réplique n'a pas a le dire. Trois phrases
-    // de plus alourdissaient chaque matin sans rien apprendre au meneur.
+    // Le meneur doit pouvoir dire la matinée sans la relire : le réveil, le
+    // bilan de la nuit, puis ce qui attend le village. La réplique ne répète
+    // pas la consigne du vote, qui se lit à l'écran.
+    expect(text).toMatch(/le village se réveille/i);
+    expect(text).toMatch(/Le conseil du village commence/i);
+    expect(text).toMatch(/se concerte et vote pour éliminer une personne/i);
     expect(text).not.toMatch(/pointe le doigt/i);
-    expect(text).not.toMatch(/défendre son point de vue/i);
-    // Avant : environ 350 caractères. Apres : moins de 200, et la marge laisse
-    // la place a deux victimes sans casser le garde.
-    expect(text.length).toBeLessThan(260);
+    // Un garde-fou : deux victimes de plus ne doivent pas rendre le matin
+    // ingérable d'un seul souffle.
+    expect(text.length).toBeLessThan(420);
   });
 
-  it('dit qui revele son blason, sans le nommer aux loups', () => {
+
+  it('dit qui révèle son blason, sans le nommer aux loups', () => {
     const game = resolveNight(setWolfTarget(g(), 'E'));
     expect(dayAnnouncements(game).join(' ')).toMatch(/Chaque joueur mort révèle son blason/);
   });
@@ -147,7 +151,7 @@ describe('la fin du vote', () => {
 
   it('dit qu’aucun joueur n’est éliminé après un second partage', () => {
     const text = voteAnnouncement(withDay({ votedOut: null, tie: false })).join(' ');
-    expect(text).toMatch(/aucun des joueurs n'est éliminé/);
+    expect(text).toMatch(/aucun des joueurs n.{1,2}est éliminé/);
   });
 
   it('nomme le Bouc Émissaire quand le village était partagé', () => {

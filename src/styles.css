@@ -176,6 +176,30 @@ body {
   text-transform: uppercase;
 }
 
+/* Interrupteur « lire a voix haute » : la case reste petite, le geste grand. */
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-height: var(--tap);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.switch .check {
+  width: 1.4rem;
+  height: 1.4rem;
+  accent-color: var(--accent);
+  flex: 0 0 auto;
+}
+
+/* Vitesse de la voix. La piste est pleine largeur, la touche assez grande. */
+.range {
+  width: 100%;
+  accent-color: var(--accent);
+  margin: 0.25rem 0 0.9rem;
+}
+
 /* ------------------------------------------------------------ controls */
 
 .input,
@@ -291,6 +315,26 @@ body {
   height: auto;
   display: block;
   filter: drop-shadow(0 6px 14px rgb(0 0 0 / 0.45));
+}
+
+/* Blason reduit, dans la grille de distribution : on reconnait le role d'un coup d'oeil. */
+.role-art-sm {
+  width: 2.75rem;
+  height: auto;
+  filter: none;
+  flex: 0 0 auto;
+}
+
+/* Bouton de role : blason a gauche, nom a droite, emprise tactile conservee. */
+.pick-art {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  text-align: left;
+}
+
+.pick-label {
+  line-height: 1.2;
 }
 
 .role-card .role-name {
@@ -544,7 +588,27 @@ body {
   width: 4.5rem;
 }
 
-.modal .role-card .role-name {
+.modal /* Blason reduit, dans la grille de distribution : on reconnait le role d'un coup d'oeil. */
+.role-art-sm {
+  width: 2.75rem;
+  height: auto;
+  filter: none;
+  flex: 0 0 auto;
+}
+
+/* Bouton de role : blason a gauche, nom a droite, emprise tactile conservee. */
+.pick-art {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  text-align: left;
+}
+
+.pick-label {
+  line-height: 1.2;
+}
+
+.role-card .role-name {
   font-size: 1.05rem;
 }
 

@@ -12,7 +12,8 @@ import {
 } from '../src/core/deal';
 import {
   createGame,
-  resolveVote,
+  condemnPlayer,
+  splitVote,
   checkVictory,
   activeRole,
   setWolfTarget,
@@ -147,18 +148,14 @@ describe('parties conduites jusqu au bout', () => {
           if (game.winner) break;
 
           const alive = game.players.filter((p) => p.alive);
-          const counts: Record<string, number> = {};
-          for (let i = 0; i < alive.length; i++) {
-            const target = alive[(i * 7 + seed) % alive.length]!;
-            if (target.name === alive[i]!.name) continue;
-            counts[target.name] = (counts[target.name] ?? 0) + 1;
-          }
-          game = resolveVote(game, counts);
-          if (game.day.tie) {
-            // Deuxième vote sans débat, uniquement contre les ex æquo.
-            const second: Record<string, number> = {};
-            for (const name of game.day.exAequo) second[name] = (seed % 2) + 1;
-            game = resolveVote(game, second);
+          const target = alive[(seed * 7) % alive.length]!;
+          if (seed % 3 === 0 && alive.length >= 2) {
+            // Un village partagé de temps en temps : le deuxième vote sans
+            // débat, uniquement contre les ex æquo, doit tenir sous fuzzer.
+            game = splitVote(game, [alive[0]!.name, alive[1]!.name]);
+            if (game.day.tie) game = condemnPlayer(game, game.day.exAequo[0]!);
+          } else {
+            game = condemnPlayer(game, target.name);
           }
           const winner = checkVictory(game);
           if (winner) game = { ...game, winner };

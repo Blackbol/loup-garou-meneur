@@ -8,7 +8,8 @@ import {
   witchPoison,
   chasseurShot,
   resolveNight,
-  resolveVote,
+  condemnPlayer,
+  splitVote,
   startNextNight,
   checkVictory,
   monkeyInspect,
@@ -150,7 +151,7 @@ function playOne(count: number, seed: number): Outcome {
     const afterNight = verify(game, `jour ${nights}`);
     if (afterNight) return { nights, winner: null, stuck: afterNight };
 
-    // --- Le jour : vote a main levee, condamne ou personne. ---
+    // --- Le jour : le meneur tape le condamné, ou déclare un village partagé. ---
     const alive = game.players.filter((p) => p.alive);
     const hunter = game.players.find(
       (p) => !p.alive && p.role === 'chasseur' && !game.usedPowers.includes('chasseur'),
@@ -158,14 +159,14 @@ function playOne(count: number, seed: number): Outcome {
     if (hunter && alive.length > 0) game = chasseurShot(game, pick(alive, rand).name);
 
     if (rand() < 0.8 && alive.length > 0) {
-      // Le village lève la main vers un joueur ; il ne se dénonce pas lui-même.
+      // Le meneur voit les doigts et tape le condamné ; il ne se dénonce pas.
       const condemned = pick(alive, rand);
-      game = resolveVote(game, { [condemned.name]: alive.length - 1 });
-      if (game.day.tie) {
-        // Deuxième vote sans débat, uniquement contre les ex æquo.
-        const second: Record<string, number> = {};
-        for (const name of game.day.exAequo) second[name] = 1 + Math.floor(rand() * 3);
-        game = resolveVote(game, second);
+      if (rand() < 0.25 && alive.length >= 2) {
+        // Un village partagé de temps en temps : le deuxième vote sans débat.
+        game = splitVote(game, [alive[0]!.name, alive[1]!.name]);
+        if (game.day.tie) game = condemnPlayer(game, game.day.exAequo[0]!);
+      } else {
+        game = condemnPlayer(game, condemned.name);
       }
       const afterVote = verify(game, `vote ${nights}`);
       if (afterVote) return { nights, winner: null, stuck: afterVote };
@@ -273,7 +274,10 @@ describe('un balayage large ne casse jamais', () => {
       for (let night = 0; night < 10 && !checkVictory(g); night++) {
         const alive = g.players.filter((p) => p.alive);
         if (alive.length === 0) break;
-        g = resolveVote(g, {});
+        // Journée sans condamné : le village se partage deux fois de suite,
+        // et « s'il y a une nouvelle égalité, aucun des joueurs n'est éliminé ».
+        g = splitVote(g, [alive[0]!.name, alive[1]!.name]);
+        if (g.day.tie) g = splitVote(g, g.day.exAequo);
         if (checkVictory(g)) break;
         g = startNextNight(g);
       }

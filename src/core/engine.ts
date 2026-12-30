@@ -44,6 +44,7 @@ function blankDay() {
     votedOut: null as string | null,
     tie: false,
     exAequo: [] as string[],
+    round: 1,
   };
 }
 
@@ -335,72 +336,74 @@ export function resolveNight(game: Game): Game {
  * souhaite éliminer. Le meneur voit les doigts, il n'y a donc pas un bulletin
  * par voter mais un compte par candidat. C'est le métier d'un compteur.
  */
-export function tallyVotes(counts: Record<string, number>): {
-  winner: string | null;
-  tie: boolean;
-  /** Les têtes de liste, deux ou plus en cas d'ex æquo. */
-  top: string[];
-} {
-  let max = 0;
-  for (const n of Object.values(counts)) max = Math.max(max, n);
-  if (max === 0) return { winner: null, tie: false, top: [] };
-
-  const top = Object.keys(counts).filter((n) => counts[n] === max);
-  return { winner: top.length === 1 ? top[0]! : null, tie: top.length > 1, top };
-}
-
 /**
- * Résout le vote du village, au livret page 18.
+ * Le village se partage, au livret page 18.
  *
- * Le vote désigne toujours un joueur : « chaque joueur pointe le doigt vers le
- * joueur qu'il souhaite éliminer ». Il n'existe pas de vote pour « personne ».
+ * « En cas d'égalité, un deuxième vote a lieu sans débat, uniquement contre les
+ * ex æquo. » Mais si le Bouc Émissaire est en jeu : « il n'y a pas de deuxième
+ * vote après une égalité », c'est lui qui est éliminé à la place, « même s'il ne
+ * fait pas partie des joueurs à égalité ».
  *
- * - Majorité : le joueur est éliminé et révèle son blason.
- * - Égalité avec le Bouc Émissaire en jeu : « il n'y a pas de deuxième vote
- *   après une égalité ». C'est le Bouc qui se sacrifie, sans faire partie des
- *   ex æquo.
- * - Égalité sans Bouc : un deuxième vote a lieu, sans débat, uniquement contre
- *   les ex æquo.
- * - Nouvelle égalité : « aucun des joueurs n'est éliminé ».
+ * Le meneur voit les doigts levés et sait que le village s'est partagé : il le
+ * dit, et l'écran restreint le vote suivant aux ex æquo.
  */
-export function resolveVote(game: Game, counts: Record<string, number>): Game {
-  // Au deuxième vote, seuls les ex æquo sont sur la ligne de vote.
-  const ballot = game.day.tie
-    ? Object.fromEntries(Object.entries(counts).filter(([name]) => game.day.exAequo.includes(name)))
-    : counts;
-
-  const { winner, top } = tallyVotes(ballot);
+export function splitVote(game: Game, exAequo: string[]): Game {
   const goat = game.players.find((p) => p.role === 'bouc-emissaire' && p.alive);
 
-  if (winner) {
-    const state = eliminateVoted(game, winner);
-    return { ...state, day: { ...game.day, voteDone: true, votedOut: winner, tie: false } };
-  }
-
-  // Aucune voix exprimée : le village ne condamne personne.
-  if (top.length === 0) {
-    return { ...game, day: { ...game.day, voteDone: true, votedOut: null } };
-  }
-
-  // Égalité : le Bouc se sacrifie à la place d'un deuxième vote.
   if (goat) {
     const state = killPlayer(game, goat.name);
-    return { ...state, day: { ...game.day, voteDone: true, votedOut: goat.name, tie: false } };
+    return {
+      ...state,
+      // round passe à 2 : le vote est clos, et le Juge Bègue ne rouvre pas
+      // un tour que le Bouc vient de trancher.
+      day: { ...game.day, voteDone: true, votedOut: goat.name, tie: false, exAequo, round: 2 },
+    };
   }
 
-  // Deuxième partage : plus de vote, plus de condamné.
-  if (game.day.tie) {
+  // « S'il y a une nouvelle égalité, aucun des joueurs n'est éliminé. » Au
+  // deuxième vote, un nouveau partage ne rouvre pas de troisième tour.
+  if (game.day.round >= 2) {
     return {
       ...game,
       day: { ...game.day, voteDone: true, votedOut: null, tie: false, exAequo: [] },
     };
   }
 
-  // Premier partage : le deuxième vote s'ouvre, sans débat.
   return {
     ...game,
-    day: { ...game.day, voteDone: false, votedOut: null, tie: true, exAequo: top },
+    day: { ...game.day, voteDone: false, votedOut: null, tie: true, exAequo, round: 2 },
   };
+}
+
+/**
+ * Le meneur désigne le joueur que le village condamne.
+ *
+ * « Le joueur qui recueille la majorité des voix est éliminé. Il révèle son
+ * blason et ne peut plus communiquer avec les autres joueurs d'aucune manière. »
+ * Le compteur est le meneur : il voit les doigts, il tape le condamné.
+ */
+export function condemnPlayer(game: Game, name: string): Game {
+  const state = eliminateVoted(game, name);
+  return { ...state, day: { ...game.day, voteDone: true, votedOut: name, tie: false } };
+}
+
+/**
+ * Le Juge Bègue a demandé un deuxième vote pendant le vote du village.
+ *
+ * « Il peut signifier au meneur sa volonté qu'un deuxième vote ait lieu... après
+ * l'issue du premier vote, un deuxième vote a lieu immédiatement et sans
+ * débats. » Pas d'ex æquo : tout le village revote.
+ */
+export function jugeSecondVote(game: Game): Game {
+  return {
+    ...game,
+    day: { ...game.day, voteDone: false, votedOut: null, tie: false, exAequo: [], round: 2 },
+  };
+}
+
+/** Le Juge Bègue peut-il encore demander un deuxième vote ? */
+export function jugeCanSecondVote(game: Game): boolean {
+  return game.day.round === 1 && hasAliveRole(game, 'juge-beugle');
 }
 
 /**

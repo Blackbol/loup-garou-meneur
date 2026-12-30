@@ -82,7 +82,7 @@ export function nightAnnouncements(game: Game): string[] {
 export function dayAnnouncements(game: Game): string[] {
   const lines: string[] = [];
 
-  lines.push("C'est le matin, le village se réveille, tout le monde ouvre les yeux.");
+  lines.push("C'est le matin. Le village se réveille, tout le monde ouvre les yeux.");
 
   const victims = game.day.nightVictims.filter((name) => {
     const p = game.players.find((x) => x.name === name);
@@ -93,16 +93,21 @@ export function dayAnnouncements(game: Game): string[] {
     lines.push('Personne n’a été tué cette nuit.');
   } else {
     const named = victims.join(', ');
-    lines.push(`Les Loups-Garous se sont nourris cette nuit : ${named}. Chaque joueur mort révèle son blason.`);
+    lines.push(`Les Loups-Garous se sont nourris cette nuit de ${named}. Chaque joueur mort révèle son blason.`);
   }
 
   if (game.day.bearGrowled) {
     lines.push('Le Montreur d’Ours grogne : un Loup-Garou vit près de lui.');
   }
 
-  // Le conseil s'ouvre et c'est tout. Le vote se voit a l’écran : le compteur
-  // affiche la grille, nul besoin de la dire.
-  lines.push('Le conseil du village commence.');
+  // Le conseil s'ouvre, puis le vote est annoncé : le meneur doit pouvoir dire
+  // la suite sans la relire. Le livret ajoute les règles du débat, qui sont la
+  // seule chose que le village ne devine pas seul.
+  lines.push(
+    'Le conseil du village commence. Chacun peut défendre son point de vue, ' +
+    'mentir sur son blason ou le révéler : la seule chose interdite est de le montrer.',
+  );
+  lines.push('Maintenant, le village se concerte et vote pour éliminer une personne.');
 
   return lines;
 }
@@ -147,7 +152,7 @@ export function voteAnnouncement(game: Game): string[] {
     ];
   }
 
-  return ["Le village se partage une seconde fois : aucun des joueurs n'est éliminé."];
+  return ['Le village se partage une seconde fois : aucun des joueurs n’est éliminé.'];
 }
 
 /** Annonce de fin de partie. */
