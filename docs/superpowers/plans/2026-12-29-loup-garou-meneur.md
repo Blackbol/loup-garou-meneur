@@ -135,3 +135,38 @@ Deux défauts reels attrapés par les tests et corriges :
 - reprendre une partie ne relancait pas la sequence nocturne.
 
 152 tests, sept fichiers.
+
+## Ordre officiel du livret, 25 ans
+
+Etapees ajoutees d'apres le livret (pages 14-15) :
+
+| Etape | Action |
+|---|---|
+| Le Comédien | incarne un blason pose au centre (`centerBlasons`, 3 blasons villageois avec pouvoir) |
+| Le Singe Savant | inspecte un joueur ; s'il tombe sur un Loup, son cri l'elimine (`monkeyInspect`) |
+| La Petite Fille | espionne juste apres le reveil des Loups-Garous |
+| Le Colosse | riposte en fin de nuit, seulement s'il a ete mordu (`colosse-reprised`) |
+
+Les repliques reprennent le livret avec l'article et le verbe justes :
+`SAY_OF` dans `src/core/sequence.ts` remplace le `${nom} se reveille…` generique.
+
+Deux defauts reels corriges cote interface :
+
+1. **Les commandes restaient actives apres l'action.** Un second appui
+   rappelait `schedule(AFTER_ACTION_MS)`, qui efface le minuteur precedent et
+   en pose un nouveau : l'etape ne démarrait jamais. Cupidon etait bloque.
+   Le champ `locked` de `renderNuit` gele les commandes sans masquer le
+   resultat deja affiche.
+2. **Les amoureux deja choisis n'etaient pas marques.** La grille passait
+   aucun `selected`, donc le joueur ne travait pas sa selection et un test
+   automatique reprenait toujours le meme joueur.
+
+Les sauvegardes anciennes sont normalisees a la lecture : `normalize()` de
+`src/storage.ts` complete `centerBlasons` quand il manque.
+
+Un test d'integration relit les repliques a l'ecran et verifie qu'elles
+passent dans l'ordre du livret. Une etape peut manquer quand son pouvoir est
+deja pris : le Comedien peut incarner le blason du Singe Savant, qui ne se
+reveille donc pas. C'est la regle, pas un bug.
+
+179 tests, sept fichiers.

@@ -19,14 +19,17 @@ Site publié : <https://blackbol.github.io/loup-garou-meneur/>
    l'autre :
 
    | Étape | Ce que le compteur fait | Ce que les joueurs font |
-   |---|---|---|
+|---|---|---|---|
    | Le village s'endort | l'annonce, 3 s | rien |
-   | Cupidon, Colosse, Montreur d'Ours, Juge Bègue | l'annonce dans l'ordre du livret | Cupidon tape deux amoureux, les autres rien |
-   | Comédien, Singe Savant | l'annonce | rien |
+   | Cupidon, Colosse, Montreur d'Ours, Juge Bègue | l'annonce dans l'ordre du livret, première nuit seule | Cupidon tape deux amoureux, les autres lèvent la main |
+   | Le Comédien | montre les blasons posés au centre | il en incarne un, 5 s |
+   | Le Singe Savant | affiche tous les joueurs, cartes cachées | il tape un joueur ; s'il tombe sur un Loup, son cri l'achève, 5 s |
    | La Voyante se réveille | affiche tous les joueurs, cartes cachées | elle tape un joueur, le compteur montre sa carte, 5 s |
    | Les Loups-Garous se réveillent | affiche tous les joueurs vivants | ils tapent la victime, 5 s |
-   | La Puissante Mère des Loups | l'annonce | elle tape un joueur |
+   | La Petite Fille | l'annonce, 3 s | elle espionne le réveil des Loups |
+   | La Puissante Mère des Loups | l'annonce | elle tape un joueur, deux nuits seulement |
    | La Sorcière | montre la victime | elle guérit, empoisonne ou passe, 5 s |
+   | Le Colosse riposte | n'apparaît que s'il a été mordu | il pointe un Loup-Garou, 5 s |
    | Le village s'éveille | l'annonce, 3 s | rien |
 
 4. **Le jour** — le compteur annonce les morts, chaque joueur vivant tape la
@@ -68,7 +71,7 @@ Le matériel complet de l'Édition Spéciale 25 ans tient 28 blasons :
 ```bash
 npm install
 npm run dev        # serveur de développement
-npm test           # 152 tests
+npm test           # 179 tests
 npm run build      # tsc --noEmit puis vite build
 bash scripts/deploy.sh
 ```
