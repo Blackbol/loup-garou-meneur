@@ -107,10 +107,10 @@ function header(title: string, subtitle = ''): HTMLElement {
 
 function renderAccueil(): HTMLElement {
   const wrap = el('main', 'screen');
-  wrap.append(header('Loups-Garous de Thiercelieux', 'Meneur de jeu virtuel'));
+  wrap.append(header('Compteur Loup-Garou', 'Les Loups-Garous de Thiercelieux'));
 
   const card = el('section', 'card');
-  card.append(el('p', 'lead', 'Un seul téléphone suffit. Passez-le de joueur en joueur : chacun voit son blason en secret, personne ne peut lire l’écran du voisin.'));
+  card.append(el('p', 'lead', 'Le compteur mène la partie. Un seul téléphone circule : chaque joueur voit son blason en secret, puis le téléphone revient au village pour le vote. Entre les deux, personne ne touche l’écran.'));
 
   const label = el('label', 'field-label', 'Nombre de joueurs');
   const input = el('input', 'input') as HTMLInputElement;

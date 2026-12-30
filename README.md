@@ -1,21 +1,31 @@
-# Les Loups-Garous de Thiercelieux — meneur virtuel
+# Compteur Loup-Garou
 
-Assistant de partie pour le jeu de société d'Asmodee. Un seul téléphone fait
-fonction de meneur : il annonce les phases à voix haute, distribue les blasons
-de main en main et garde les rôles secrets.
+Compteur de jeu autonome pour **Les Loups-Garous de Thiercelieux** (Asmodee).
+Le téléphone tient le rôle du meneur : il distribue les blasons en secret, mène
+la nuit tout seul dans l'ordre du livret, annonce le village à voix haute et
+déclare la victoire.
 
 **Site en ligne :** https://blackbol.github.io/loup-garou-meneur/
 
-## Utilisation
+Le nom du dépôt garde l'ancienne adresse `loup-garou-meneur` pour que le lien
+publié continue de fonctionner. Le produit, lui, s'appelle **Compteur
+Loup-Garou**.
 
-1. Ouvrez le site sur un téléphone.
-2. Entrez le nombre de joueurs puis leur prénom.
-3. Passez le téléphone de joueur en joueur. Chacun appuie sur le bouton, lit
-   son blason, puis masque l'écran avant de le passer au suivant.
-4. Le téléphone revient au meneur, qui anime la nuit puis le jour.
+## Ce que font les joueurs
 
-L'écran de révélation est masqué entre chaque joueur : personne ne peut lire
-l'écran du voisin, et aucun rôle ne transite par un serveur.
+Deux interventions, ni plus :
+
+1. **Voir son blason.** Le téléphone circule de joueur en joueur. Chacun appuie
+   sur le bouton, lit son rôle, masque l'écran, puis le passe au suivant.
+2. **Voter.** Le téléphone revient au village, qui désigne qui sort.
+
+Tout le reste est tenu par le compteur : la séquence nocturne, la victime des
+Loups-Garous, la potion de la Sorcière, la riposte du Colosse, les morts de
+l'aube, le compte des voix et la victoire.
+
+Un second mode existe — « un meneur, pas à pas » — pour une partie réelle animée
+par un humain : le téléphone affiche alors chaque étape et laisse le meneur
+choisir la victime, les potions et la riposte.
 
 ## Règles couvertes
 
@@ -23,8 +33,13 @@ Source : livret officiel de l'**Édition Spéciale 25 ans** (© 2026 Asmodee),
 20 pages. Le catalogue compte 17 personnages : 2 dans le camp des loups et
 15 Villageois, dont 8 Simple Villageois.
 
-- Répartition des blasons d'après le tableau du livret, de 8 à 18 joueurs hors
-  meneur, avec 2 à 5 Loups-Garous.
+- **De 3 à 28 joueurs**, jusqu'au nombre de blasons de la boîte : 5 Loups-Garous,
+  1 Puissante Mère des Loups, 14 personnages uniques, 8 Simples Villageois.
+- Répartition d'après le tableau du livret. Les onze lignes imprimées, de 8 à
+  18 joueurs, se lisent toutes comme `ceil((n − 1) / 3,5)` borné à cinq loups ;
+  la même formule prolonge la distribution au-delà de la table.
+- La Puissante Mère des Loups n'est distribuée que si le village reste
+  majoritaire derrière elle, ce qui exclut les petites parties.
 - Ordre d'appel nocturne officiel : Cupidon, Colosse, Montreur d'Ours et Juge
   Bègue en première nuit, puis Comédien, Singe Savant, Voyante, Loups-Garous,
   Puissante Mère des Loups (deux premières nuits seulement) et Sorcière.
@@ -44,18 +59,33 @@ en un tiers pour un jeu dont tout l'intérêt tient au secret, et paierait un
 coût d'exploitation pour rien. Tout tient dans `localStorage`, et le site se
 publie en statique sur GitHub Pages.
 
+### Le compteur décide, la graine le rappelle
+
+En mode autonome, les décisions nocturnes sont tirées avec une graine dérivée
+du nombre de joueurs et du numéro de nuit. La même partie, la même graine,
+donne la même nuit : le déroulé se relit. Le tirage exclut toujours les
+membres du camp des loups comme victime, et la Sorcière ne verse sa potion
+que la première nuit, sinon la partie ne finit jamais.
+
 ### Vite, TypeScript, Vitest
 
 Build statique rapide, typage strict (`noUncheckedIndexedAccess`,
 `exactOptionalPropertyTypes`), et tests sur la logique de jeu seule.
-Aucune dépendance d'exécution : le bundle tient en 37 Ko precachés.
+Aucune dépendance d'exécution : le bundle tient en 40 Ko precachés.
 
 ### Logique pure, interface séparée
 
-`src/core/` ne touche pas le DOM. `nightSteps`, `resolveNight`, `resolveVote`
-et `checkVictory` sont des fonctions pures, testées à 63 cas. `src/ui/` affiche
-sans connaître les règles. Une extension de rôle ajoute une entrée dans
-`src/core/roles.ts` sans toucher au reste.
+`src/core/` ne touche pas le DOM. `dealRoles`, `nightSteps`, `resolveNight`,
+`autoNight`, `resolveVote` et `checkVictory` sont des fonctions pures.
+`src/ui/` affiche sans connaître les règles. Une extension de rôle ajoute une
+entrée dans `src/core/roles.ts` sans toucher au reste.
+
+### Saisie stricte du nombre de joueurs
+
+Le champ ne retombe plus sur sa valeur par défaut : la saisie vit dans l'état
+et survit aux rendus. Une valeur illisible (`abc`, `1.5`, `9,5`, `1e3`, vide)
+est rejetée par une lecture régulière stricte, avec un message visible au lieu d'un
+rejet silencieux. C'est la correction du bug « le nombre revient à 9 ».
 
 ### Voix native
 
@@ -82,7 +112,7 @@ précédente non poussée.
 ```bash
 npm install
 npm run dev      # serveur local
-npm test         # 63 tests
+npm test         # 108 tests
 npm run build    # typecheck + build + precache PWA
 npm run deploy   # publication sur gh-pages
 ```
@@ -90,10 +120,10 @@ npm run deploy   # publication sur gh-pages
 ## Structure
 
 ```
-src/core/     types, rôles, répartition, moteur, narration
+src/core/     types, rôles, répartition, moteur, nuit autonome, narration
 src/ui/       écrans
 src/speech.ts lecture à voix haute
 src/storage.ts persistance locale
-test/         tests Vitest
+test/         tests Vitest (dont jsdom pour les écrans)
 scripts/      icônes et publication
 ```

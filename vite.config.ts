@@ -13,10 +13,10 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icons/*.png'],
       manifest: {
-        name: 'Les Loups-Garous de Thiercelieux — Meneur',
-        short_name: 'Loups-Garous',
+        name: 'Compteur Loup-Garou',
+        short_name: 'Compteur LG',
         description:
-          'Assistant de meneur : distribution secrète des blasons, ordre de la nuit et annonces à voix haute.',
+          'Compteur autonome : blasons distribués en secret, nuit menée tout seul, annonces à voix haute.',
         lang: 'fr',
         start_url: '/loup-garou-meneur/',
         scope: '/loup-garou-meneur/',
