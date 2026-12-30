@@ -87,17 +87,32 @@ ce qui rend les rôles invisibles aux autres joueurs sur un appareil partagé.
 
 ## Étapes de livraison
 
-1. Squelette Vite + TypeScript + Vitest + PWA, CI GitHub Pages.
+1. Squelette Vite + TypeScript + Vitest + PWA, publication GitHub Pages.
 2. `roles.ts` et `deal.ts` (TDD).
 3. `engine.ts` : séquence nocturne officielle (TDD).
 4. `engine.ts` : phase de jour et victoire (TDD).
 5. `narration.ts` + synthèse vocale.
 6. UI : accueil, noms, distribution, handoff, nuit, jour, fin.
-7. Icônes, manifest, offline, vérification navigateur.
+7. Icônes, manifest, offline.
 8. README et justification technique.
+
+## Après la première livraison
+
+9. Nombre de joueurs ignoré à la saisie : corrigé, plage ouverte de 3 à 28
+   (`9216d98`).
+10. Nuit autonome : le compteur mene la séquence, les joueurs n'interviennent
+    que pour leur blason puis pour le vote (`4497b87`).
+11. Renommage du produit en « Compteur Loup-Garou » (`864046f`).
+12. Suite adversariale : 41 cas, deux défauts reels corrigés (`56ec628`).
+13. Retouche design signalée par `impeccable detect` (`22fe6f2`).
 
 ## Vérification
 
-`npm test` (Vitest), `npm run build`, puis ouverture de la page sur un viewport
-mobile via les outils d'aperçu. Les affirmations de terminaison sont appuyées sur
-la sortie de ces commandes, pas sur une intuition.
+`npm test` (Vitest, 149 cas sur 7 fichiers), `npm run build`, `npx tsc --noEmit`,
+`impeccable detect`, puis lecture des URL de production. Les affirmations de
+terminaison sont appuyées sur la sortie de ces commandes, pas sur une intuition.
+
+La verification visuelle par capture d'écran reste bloquée : aucun navigateur
+Chromium n'est installé sur cette machine, et les bibliothèques partagées que
+Chromium exige (`libnss3`, `libatk`, `libgbm`…) ne peuvent pas être ajoutées
+sans droits root.
