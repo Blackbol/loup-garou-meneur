@@ -94,7 +94,7 @@ function advanceTo(app: HTMLElement, until: string): void {
 
 /**
  * Avance par pas courts et joue ce qui est attendu. Un seul minuteur pend a
- * la fois, donc aucune etape ne peut etre sautee.
+ * la fois, donc aucune etape ne peut être sautée.
  */
 function playPending(app: HTMLElement): void {
   if (app.querySelector('.modal button')) { confirm(app); return; }
@@ -309,7 +309,7 @@ describe('la nuit se déroule étape par étape', () => {
 
 describe("les loups designent une victime chaque nuit", () => {
   /**
-   * Avance jusqu'a une étape donnee. Une étape avec une action attend le geste
+   * Avance jusqu’à une étape donnee. Une étape avec une action attend le geste
    * des joueurs : il faut la jouer pour que la sequence continue.
    */
 
@@ -325,7 +325,7 @@ describe("les loups designent une victime chaque nuit", () => {
   });
 
   it("note la victime des loups aussi la deuxieme nuit", async () => {
-    // Une partie deja jouee jusqu'a la seconde nuit.
+    // Une partie déjà jouée jusqu’à la seconde nuit.
     let game: Game = createGame(['A', 'B', 'C', 'D', 'E', 'F'], 5, [
       'loup-garou', 'loup-garou', 'voyante', 'simple-villageois', 'simple-villageois', 'simple-villageois',
     ]);
@@ -333,9 +333,8 @@ describe("les loups designent une victime chaque nuit", () => {
     game = { ...game, night: { ...game.night, wolfTarget: prey.name } };
     game = resolveNight(game);
     const alive = game.players.filter((p) => p.alive);
-    const votes: Record<string, string> = {};
-    for (const voter of alive) votes[voter.name] = alive[0]!.name;
-    game = resolveVote(game, votes);
+    // Sept doigts pointent le premier joueur vivant ; il ne se dénonce pas.
+    game = resolveVote(game, { [alive[0]!.name]: alive.length - 1 });
     const winner = checkVictory(game);
     if (!winner) game = startNextNight(game);
     expect(game.night.number).toBe(2);
@@ -421,9 +420,9 @@ describe('le compteur déroule la séquence officielle', () => {
     const said: string[] = [];
     let last = -1;
     for (let i = 0; i < 600; i++) {
-      // On avance d'abord, puis on relit l'ecran, puis on joue l'action
-      // suivante. Dans l'autre ordre, la replique est effacee par la ligne de
-      // coucher avant d'avoir ete relevée.
+      // On avance d'abord, puis on relit l’écran, puis on joue l'action
+      // suivante. Dans l'autre ordre, la réplique est effacee par la ligne de
+      // coucher avant d'avoir été relevée.
       vi.advanceTimersByTime(500);
       const text = app.textContent ?? '';
       const hit = LIVRET.findIndex((label, at) => at > last && text.includes(label));
@@ -599,10 +598,10 @@ describe('le vote se règle à main levée', () => {
 
   it('l’Idiot du Village est gracié, il garde son blason mais perd son vote', async () => {
     // Huit joueurs, deux Loups : éliminer un Villageois ne gagne pas la partie,
-    // et la suite peut donc etre lue.
+    // et la suite peut donc être lue.
     const day = await toDay(8, ['Loup-Garou', 'Loup-Garou', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois', 'Idiot du Village']);
+    // Un doigt suffit : le compte porte un seul nom, donc une majorité.
     buttonByText(day, 'Joueur 8').click();
-    confirm(day);
     buttonByText(day, 'Dépouiller').click();
     confirm(day);
 
@@ -616,12 +615,20 @@ describe('le vote se règle à main levée', () => {
     expect(day.textContent).toContain('ne vote plus');
   });
 
-  it('le Bouc Émissaire se sacrifie quand le village ne condamne personne', async () => {
+  it('le Bouc Émissaire se sacrifie quand le village se partage', async () => {
+    const spoken = installSpeech();
     const day = await toDay(8, ['Loup-Garou', 'Loup-Garou', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois', 'Bouc Émissaire']);
-    buttonByText(day, 'Personne').click();
-    confirm(day);
+    // Un doigt sur deux noms : le compte est partagé, et le Bouc prend le coup.
+    buttonByText(day, 'Joueur 3').click();
+    buttonByText(day, 'Joueur 4').click();
     buttonByText(day, 'Dépouiller').click();
     confirm(day);
+
+    // Le texte de fin de vote est transitoire : la journée passe à la nuit.
+    // On lit donc ce qui a été dit, pas ce qui reste à l’écran.
+    const said = spoken.join(' ');
+    expect(said).toMatch(/Bouc Émissaire/);
+    expect(said).toMatch(/se sacrifie/);
 
     for (let i = 0; i < 400; i++) {
       const text = day.textContent ?? '';
@@ -629,7 +636,7 @@ describe('le vote se règle à main levée', () => {
       vi.advanceTimersByTime(500);
       playPending(day);
     }
-    // Le Bouc est mort : son blason apareit parmi les morts du jour suivant.
+    // Le Bouc est mort : son blason apparaît parmi les morts du jour suivant.
     expect(day.textContent).toContain('Bouc Émissaire');
   });
 
@@ -642,7 +649,6 @@ describe('le vote se règle à main levée', () => {
     const day = await toDayTargeting(app, 'Joueur 5');
 
     buttonByText(day, 'Joueur 3').click();
-    confirm(day);
     expect(day.textContent).toContain('La Servante Dévouée prend son blason');
 
     clickStartingWith(day, 'La Servante Dévouée prend son blason').click();
@@ -656,25 +662,55 @@ describe('le vote se règle à main levée', () => {
     expect(app.querySelectorAll('.voters')).toHaveLength(0);
   });
 
-  it('demande qui le village condamne, ou personne', async () => {
+  it('ne propose pas de voter « personne »', async () => {
     const app = await toDay(3, ['Loup-Garou', 'Simple Villageois', 'Simple Villageois']);
     expect(app.querySelector('.vote-pick')).toBeTruthy();
-    expect(buttonByText(app, 'Personne')).toBeTruthy();
+    // Au livret, chaque joueur pointe un joueur. Il n'y a pas d'abstention.
+    const names = [...app.querySelectorAll('.vote-pick button')].map((b) => b.textContent);
+    expect(names).not.toContain('Personne');
     expect(buttonByText(app, 'Dépouiller')).toBeTruthy();
   });
 
   it('condamne celui que le compteur a désigné', async () => {
     const app = await toDay(3, ['Loup-Garou', 'Simple Villageois', 'Simple Villageois']);
-    // On condamne le Loup-Garou : la nuit precedente l'a laisse vivant, et le
-    // village l'elimine. C'est la preuve que le resultat note a la main porte.
+    // On compte un doigt pour le Loup-Garou : la nuit précédente l'a laissé
+    // vivant, et le village l'élimine.
     const pick = [...app.querySelectorAll('.vote-pick button')] as HTMLButtonElement[];
     pick[0]!.click();
-    confirm(app);
-    expect(app.textContent ?? '').toContain('Le village condamne');
+    expect(app.textContent ?? '').toContain('a recueilli 1 doigt');
 
     buttonByText(app, 'Dépouiller').click();
     confirm(app);
     expect(app.textContent ?? '').toContain('Plus aucun Loup-Garou');
+  });
+
+  it('dit la fin du vote, qui manquait', async () => {
+    const spoken = installSpeech();
+    const app = await mount();
+    await toFirstNight(app, 6, ['Loup-Garou', 'Loup-Garou', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois']);
+    const day = await toDayTargeting(app, 'Joueur 6');
+
+    buttonByText(day, 'Joueur 3').click();
+    buttonByText(day, 'Dépouiller').click();
+    confirm(day);
+
+    // La réplique de fin de vote est dite une fois, puis la nuit reprend.
+    expect(spoken.join(' ')).toMatch(/éliminé par le village/);
+    expect(spoken.join(' ')).toMatch(/révèle son blason/);
+  });
+
+  it('un compte partagé ouvre un deuxième vote, sans débat', async () => {
+    const app = await toDay(4, ['Loup-Garou', 'Simple Villageois', 'Simple Villageois', 'Simple Villageois']);
+    const pick = [...app.querySelectorAll('.vote-pick button')] as HTMLButtonElement[];
+    pick[0]!.click();
+    pick[1]!.click();
+    buttonByText(app, 'Dépouiller').click();
+    confirm(app);
+
+    // Le compte est effacé et les candidats sont les ex æquo seulement.
+    expect(app.textContent ?? '').toContain('Un deuxième vote a lieu');
+    const second = [...app.querySelectorAll('.vote-pick button')] as HTMLButtonElement[];
+    expect(second).toHaveLength(2);
   });
 });
 
@@ -729,8 +765,8 @@ describe('des parties entieres jouees dans l interface', () => {
    * porte .vote-pick, puis vient le depouillement. Sans le drapeau, le pilote
    * relancerait le vote a l'infini sans jamais depouiller.
    *
-   * Cupidon demande deux amoureux : on ne retape jamais un joueur deja pris,
-   * sinon le pilote selectionne et deselectionne le meme sans fin.
+   * Cupidon demande deux amoureux : on ne retape jamais un joueur déjà pris,
+   * sinon le pilote selectionne et deselectionne le même sans fin.
    */
   function playRandom(app: HTMLElement, rand: () => number, voted: boolean): boolean {
     if (app.querySelector('.modal button')) { confirm(app); return voted; }
@@ -752,7 +788,7 @@ describe('des parties entieres jouees dans l interface', () => {
 
     const pool = [...app.querySelectorAll('.picker button, .vote-pick button')] as HTMLButtonElement[];
     if (pool.length > 0) {
-      // Les deja choisis portent la classe primary : on ne les retape pas.
+      // Les déjà choisis portent la classe primary : on ne les retape pas.
       const free = pool.filter((b) => !b.className.includes('primary'));
       const target = free.length > 0 ? free[Math.floor(rand() * free.length)]! : pool[0]!;
       target.click();
@@ -774,7 +810,7 @@ describe('des parties entieres jouees dans l interface', () => {
       buttonByText(app, 'Entrer les noms').click();
       buttonByText(app, 'Commencer la partie').click();
 
-      // Chaque joueur rentre un role au hasard. Si le compteur refuse la
+      // Chaque joueur rentre un rôle au hasard. Si le compteur refuse la
       // table, on reessaie avec un autre blason : c'est ce que ferait un humain.
       for (let i = 0; i < 6; i++) {
         const entry = `Je suis Joueur ${i + 1}, rentrer mon rôle`;
@@ -846,15 +882,15 @@ describe('des parties entieres jouees dans l interface', () => {
   });
 });
 
-describe('le compteur dit pourquoi une table ne peut pas demarrer', () => {
+describe('le compteur dit pourquoi une table ne peut pas démarrer', () => {
   it('refuse une table sans Loup-Garou et explique, sans figer', async () => {
     const app = await mount();
     setCount(app, '3');
     buttonByText(app, 'Entrer les noms').click();
     buttonByText(app, 'Commencer la partie').click();
 
-    // Trois blasons poses a la main, sans aucun Loup-Garou : la partie ne peut
-    // pas demarrer. Le compteur doit le dire au lieu de se figer.
+    // Trois blasons poses à la main, sans aucun Loup-Garou : la partie ne peut
+    // pas démarrer. Le compteur doit le dire au lieu de se figer.
     for (const role of ['Voyante', 'Cupidon', 'Chasseur']) {
       clickStartingWith(app, 'Je suis Joueur').click();
       clickStartingWith(app, role).click();
@@ -862,11 +898,11 @@ describe('le compteur dit pourquoi une table ne peut pas demarrer', () => {
     }
 
     expect(app.querySelector('.form-error')?.textContent).toContain('Loup-Garou');
-    // On n'est pas lance : toujours sur l'ecran des blasons.
+    // On n'est pas lance : toujours sur l’écran des blasons.
     expect(app.querySelector('.announce')).toBeNull();
   });
 
-  it('lance la nuit des que la table est jouable', async () => {
+  it('lance la nuit dès que la table est jouable', async () => {
     const app = await mount();
     setCount(app, '3');
     buttonByText(app, 'Entrer les noms').click();

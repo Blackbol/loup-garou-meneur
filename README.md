@@ -33,9 +33,9 @@ Site publié : <https://blackbol.github.io/loup-garou-meneur/>
    | Le village s'éveille | l'annonce, 3 s | rien |
 
 4. **Le jour** — le compteur annonce les morts avec leur blason. Le vote se
-   règle à main levée : le village lève la main, le compteur tape le condamné
-   (ou « Personne »), puis dépouille. Plus besoin que chaque joueur vote sur
-   son téléphone.
+   compte à main levée : chaque joueur pointe du doigt celui qu'il veut éliminer,
+   le compteur note un appui par doigt, puis dépouille. Il n'y a pas de vote pour
+   « personne », et la fin du vote est annoncée.
 5. **Fin** — victoire des Villageois, des Loups-Garous ou des Amoureux.
 
 Chaque action passe par une fenêtre de confirmation : rien ne part sans un oui
@@ -123,10 +123,9 @@ ne servait jamais. Ils sont maintenant joués.
   parle plus. Le jour le dit.
 - **Idiot du Village** — condamné, il est gracié : il joue encore, ne vote plus.
   Le jour le dit.
-- **Bouc Émissaire** — au livret, une égalité ne donne pas de deuxième vote : le
-  Bouc se sacrifie. Le vote se règle à main levée et le compteur ne note qu'un
-  résultat, donc un village partagé se note « Personne ». C'est ce cas qui
-  déclenche le Bouc.
+- **Bouc Émissaire** — au livret, une égalité ne donne pas de deuxième vote :
+  le Bouc se sacrifie à sa place, sans être parmi les ex æquo. Le compteur compte
+  les doigts ; quand le compte est partagé et que le Bouc vit, c'est lui qui meurt.
 - **Servante Dévouée** — avant la révélation du blason du condamné, elle peut
   endosser son rôle. Le bouton n'apparaît que si le condamné a un pouvoir.
 
@@ -150,8 +149,8 @@ invariants vérifiés à chaque pas, a sorti six défauts.
 - **La nuit citait un vivant comme mort.** Le Marionnettiste prend le coup à sa
   marionnette et reste en jeu, mais son nom partait quand même dans la liste du
   jour. Il présentait donc un joueur vivant comme mort.
-- **La nuit citait deux fois la meme victime.** La Sorcière peut empoisonner
-  celle que les Loups ont désignée : une seule mort, deux fois le meme nom.
+- **La nuit citait deux fois la même victime.** La Sorcière peut empoisonner
+  celle que les Loups ont désignée : une seule mort, deux fois le même nom.
 - **Le Marionnettiste gardait son vote.** Au livret, choqué, il « ne peut plus
   parler mais peut communiquer par gestes et voter ». Il votait comme l'Idiot.
 - **Le vote tuait sa marionnette.** La marionnette ne prend que le coup des
@@ -160,17 +159,17 @@ invariants vérifiés à chaque pas, a sorti six défauts.
 - **La Servante ne pouvait pas devenir Louve.** Le livret prévient qu'elle peut
   « récupérer un rôle à pouvoir ou un Loup-Garou ». Le Loup n'a pas de pouvoir au
   sens du jeu, donc la branche manquait.
-- **La table pouvait se vider sans s'arreter.** Quand le dernier Loup et le
-  dernier Villageois tombent la meme nuit, plus personne ne joue : la partie
+- **La table pouvait se vider sans s’arrêter.** Quand le dernier Loup et le
+  dernier Villageois tombent la même nuit, plus personne ne joue : la partie
  déclarait un match nul au lieu de boucler à l'infini.
 
-Deux champs du jour n'etaient lus nulle part, `tie` et `secondVote`. Retirés :
+Deux champs du jour n'étaient lus nulle part, `tie` et `secondVote`. Retirés :
 un état que rien ne lit est un état qui ment.
 
 ### Le matin du village, raccourci
 
-La replique du jour faisait environ 350 caracteres : elle racontait le vote que
-le compteur affiche deja a l'ecran. Elle tient desormais en une phrase de plus :
+La réplique du jour faisait environ 350 caractères : elle racontait le vote que
+le compteur affiche déjà à l’écran. Elle tient désormais en une phrase de plus :
 
 > C'est le matin, le village se réveille, tout le monde ouvre les yeux. Les
 > Loups-Garous se sont nourris cette nuit : Joueur 4. Chaque joueur mort révèle
@@ -178,4 +177,23 @@ le compteur affiche deja a l'ecran. Elle tient desormais en une phrase de plus :
 
 « Chaque joueur mort révèle son blason » remplace « Ils révèlent leur blason »,
 qui se lisait comme si c'étaient les Loups qui montraient leur carte. Un garde
-de brievete tient la ligne : moins de 260 caracteres.
+de brièveté tient la ligne : moins de 260 caractères.
+
+### Le vote, repris au livret
+
+Trois défauts tenaient au vote, et un seul les explique : le compteur demandait
+un nom, pas un compte.
+
+- **« Personne » n'existe pas.** Le livret dit « chaque joueur pointe le doigt
+  vers le joueur qu'il souhaite éliminer », et « le joueur qui recueille la
+  majorité des voix est éliminé ». Le bouton a été retiré. Le compteur note un
+  appui par doigt, un par candidat.
+- **Le deuxième vote manquait.** Il avait été supprimé comme « état mort », alors
+  qu'il est officiel : « En cas d'égalité, un deuxième vote a lieu sans débat,
+  uniquement contre les ex æquo. S'il y a une nouvelle égalité, aucun des joueurs
+  n'est éliminé. » Le champ `tie` est revenu, avec `exAequo`.
+- **La fin du vote n'était pas dite.** Le compteur passait du compte à la nuit
+  sans rien annoncer. La réplique vit dans `voteAnnouncement`, et couvre les trois
+  fins : le condamné qui révèle son blason, le partage qui ouvre un second vote,
+  et le second partage qui ne retire personne. Le Bouc Émissaire y a sa ligne,
+  parce qu'il meurt sans être parmi les ex æquo.

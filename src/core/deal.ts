@@ -175,11 +175,11 @@ function capacityOf(id: RoleId): number | null {
 }
 
 /**
- * Ce qui empeche une table de demarrer, sans lever d'exception.
+ * Ce qui empêche une table de démarrer, sans lever d’exception.
  *
- * Le compteur laisse le humain poser les blasons a la main : il peut donc
+ * Le compteur laisse l’humain poser les blasons à la main : il peut donc
  * construire une table impossible (aucun Loup, Loups trop nombreux, village
- * non majoritaire). Mieux vaut le dire tout de suite que de figer l'ecran
+ * non majoritaire). Mieux vaut le dire tout de suite que de figer l’écran
  * quand createGame refuse.
  *
  * Renvoie une phrase d'explication, ou null quand la table peut encore aller
@@ -199,7 +199,7 @@ export function tableProblem(claimed: RoleId[], playerCount: number): string | n
   }
 
   // Tant qu'il reste des places a remplir, on ne peut rien conclure : un Loup
-  // pourra encore etre pose.
+  // pourra encore être posé.
   if (claimed.length < playerCount) return null;
 
   if (wolves === 0) return 'La répartition doit contenir au moins un Loup-Garou.';

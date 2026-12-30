@@ -100,11 +100,54 @@ export function dayAnnouncements(game: Game): string[] {
     lines.push('Le Montreur d’Ours grogne : un Loup-Garou vit près de lui.');
   }
 
-  // Le conseil s'ouvre et c'est tout. Le vote se voit a l'ecran : le compteur
-  // affiche la grille, nulle besoin de la dire.
+  // Le conseil s'ouvre et c'est tout. Le vote se voit a l’écran : le compteur
+  // affiche la grille, nul besoin de la dire.
   lines.push('Le conseil du village commence.');
 
   return lines;
+}
+
+/**
+ * Le signal qui ouvre le vote, tel que le livret le met en bouche du meneur.
+ * Il manquait : le compteur passait du conseil au compte sans dire le geste.
+ */
+export const VOTE_SIGNAL =
+  "À mon signal, chaque joueur pointe le doigt vers le joueur qu'il souhaite éliminer.";
+
+/**
+ * La fin du vote.
+ *
+ * Trois issues, au livret page 18 : le condamné qui révèle son blason, le
+ * partage qui ouvre un deuxième vote sans débat, et l'absence de condamné
+ * quand le village se partage une seconde fois.
+ */
+export function voteAnnouncement(game: Game): string[] {
+  const day = game.day;
+
+  if (day.tie) {
+    return [
+      `Le village s'est partagé entre ${day.exAequo.join(' et ')}.`,
+      'Un deuxième vote a lieu, sans débat, uniquement contre eux.',
+    ];
+  }
+
+  if (day.votedOut) {
+    // Le Bouc se sacrifie à la place d'un deuxième vote : son pouvoir ne se voit
+    // pas dans le compte, il faut le dire.
+    const out = game.players.find((p) => p.name === day.votedOut);
+    if (out?.role === 'bouc-emissaire') {
+      return [
+        `${day.votedOut} était le Bouc Émissaire : le village était partagé,`,
+        'et le Bouc se sacrifie à la place d’un deuxième vote.',
+      ];
+    }
+    return [
+      `${day.votedOut} est éliminé par le village.`,
+      'Il révèle son blason et ne peut plus communiquer avec les autres joueurs.',
+    ];
+  }
+
+  return ["Le village se partage une seconde fois : aucun des joueurs n'est éliminé."];
 }
 
 /** Annonce de fin de partie. */

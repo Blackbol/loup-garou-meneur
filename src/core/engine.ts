@@ -42,6 +42,8 @@ function blankDay() {
     bearGrowled: false,
     voteDone: false,
     votedOut: null as string | null,
+    tie: false,
+    exAequo: [] as string[],
   };
 }
 
@@ -160,7 +162,7 @@ export function activeRole(player: Player): RoleId {
 /**
  * Un rôle n'appelle que son joueur vivant, et la carte qui compte est la carte
  * effective : la Servante Dévouée endosse le blason d'un éliminé et joue son
- * pouvoir jusqu'à la fin. Regarder `role` laisserait la Servante sans pouvoir.
+ * pouvoir jusqu'à la fin. Regarder `rôle` laisserait la Servante sans pouvoir.
  */
 function hasAliveRole(game: Game, id: RoleId): boolean {
   return game.players.some((p) => p.alive && p.effectiveRole === id);
@@ -246,7 +248,7 @@ export function killPlayer(game: Game, name: string, byVote = false): Game {
 
   // Marionnettiste : la marionnette ne prend que le coup des Loups, pendant la
   // nuit. Au livret, « s'il est désigné pendant le vote du village ... il est
-  // définitivement éliminé » : dès la première designation, sans marionnette.
+  // définitivement éliminé » : dès la première désignation, sans marionnette.
   // Chouqué, il « ne peut plus parler mais peut communiquer par gestes et
   // voter » : son vote lui reste, contrairement a l'Idiot du Village gracié.
   if (!byVote && p.role === 'marionnettiste' && !p.puppetLost) {
@@ -304,7 +306,7 @@ export function resolveNight(game: Game): Game {
   const colosseKill = colosse && night.colosseKill ? night.colosseKill : null;
 
   // La Sorcière peut empoisonner la victime des Loups : une seule mort, pas
-  // deux fois le meme nom dans la liste du jour.
+  // deux fois le même nom dans la liste du jour.
   const struck: string[] = [];
   if (night.wolfTarget && !night.healed) struck.push(night.wolfTarget);
   if (night.poisoned && night.poisoned !== night.wolfTarget) struck.push(night.poisoned);
@@ -326,54 +328,79 @@ export function resolveNight(game: Game): Game {
   };
 }
 
-/** Comptage des voix, ex æquo compris. Les joueurs privés de vote ne votent pas. */
-export function tallyVotes(game: Game, votes: Record<string, string>): {
+/**
+ * Comptage des voix, ex æquo compris.
+ *
+ * Le vote se règle à main levée : chaque joueur pointe du doigt celui qu'il
+ * souhaite éliminer. Le meneur voit les doigts, il n'y a donc pas un bulletin
+ * par voter mais un compte par candidat. C'est le métier d'un compteur.
+ */
+export function tallyVotes(counts: Record<string, number>): {
   winner: string | null;
   tie: boolean;
-  counts: Record<string, number>;
+  /** Les têtes de liste, deux ou plus en cas d'ex æquo. */
+  top: string[];
 } {
-  const counts: Record<string, number> = {};
-  for (const [voter, target] of Object.entries(votes)) {
-    const voterPlayer = game.players.find((p) => p.name === voter);
-    if (!voterPlayer || !voterPlayer.alive || voterPlayer.cannotVote) continue;
-    if (target === voter) continue;
-    counts[target] = (counts[target] ?? 0) + 1;
-  }
-
   let max = 0;
   for (const n of Object.values(counts)) max = Math.max(max, n);
-  if (max === 0) return { winner: null, tie: false, counts };
+  if (max === 0) return { winner: null, tie: false, top: [] };
 
   const top = Object.keys(counts).filter((n) => counts[n] === max);
-  return { winner: top.length === 1 ? top[0]! : null, tie: top.length > 1, counts };
+  return { winner: top.length === 1 ? top[0]! : null, tie: top.length > 1, top };
 }
 
 /**
- * Résout le vote : majorité éliminée, égalité repoussée au Bouc Émissaire
- * ou second vote, grâce de l'Idiot du Village.
+ * Résout le vote du village, au livret page 18.
  *
- * Au livret, une égalité ne donne pas de deuxième vote quand le Bouc Émissaire
- * est en jeu : c'est lui qui se sacrifie, sans faire partie des ex æquo. Le
- * vote se règle à main levée et le compteur ne note qu'un résultat : un village
- * partagé se note donc « Personne », sans condamné. C'est ce cas qui déclenche
- * le Bouc, et non un vote à bulletin.
+ * Le vote désigne toujours un joueur : « chaque joueur pointe le doigt vers le
+ * joueur qu'il souhaite éliminer ». Il n'existe pas de vote pour « personne ».
+ *
+ * - Majorité : le joueur est éliminé et révèle son blason.
+ * - Égalité avec le Bouc Émissaire en jeu : « il n'y a pas de deuxième vote
+ *   après une égalité ». C'est le Bouc qui se sacrifie, sans faire partie des
+ *   ex æquo.
+ * - Égalité sans Bouc : un deuxième vote a lieu, sans débat, uniquement contre
+ *   les ex æquo.
+ * - Nouvelle égalité : « aucun des joueurs n'est éliminé ».
  */
-export function resolveVote(game: Game, votes: Record<string, string>): Game {
-  const { winner } = tallyVotes(game, votes);
+export function resolveVote(game: Game, counts: Record<string, number>): Game {
+  // Au deuxième vote, seuls les ex æquo sont sur la ligne de vote.
+  const ballot = game.day.tie
+    ? Object.fromEntries(Object.entries(counts).filter(([name]) => game.day.exAequo.includes(name)))
+    : counts;
+
+  const { winner, top } = tallyVotes(ballot);
   const goat = game.players.find((p) => p.role === 'bouc-emissaire' && p.alive);
 
-  // Pas de majorité : le Bouc se sacrifie. Sans lui, personne n'est condamné.
-  if (!winner && goat) {
-    const state = killPlayer(game, goat.name);
-    return { ...state, day: { ...game.day, voteDone: true, votedOut: goat.name } };
+  if (winner) {
+    const state = eliminateVoted(game, winner);
+    return { ...state, day: { ...game.day, voteDone: true, votedOut: winner, tie: false } };
   }
 
-  if (!winner) {
+  // Aucune voix exprimée : le village ne condamne personne.
+  if (top.length === 0) {
     return { ...game, day: { ...game.day, voteDone: true, votedOut: null } };
   }
 
-  const state = eliminateVoted(game, winner);
-  return { ...state, day: { ...game.day, voteDone: true, votedOut: winner } };
+  // Égalité : le Bouc se sacrifie à la place d'un deuxième vote.
+  if (goat) {
+    const state = killPlayer(game, goat.name);
+    return { ...state, day: { ...game.day, voteDone: true, votedOut: goat.name, tie: false } };
+  }
+
+  // Deuxième partage : plus de vote, plus de condamné.
+  if (game.day.tie) {
+    return {
+      ...game,
+      day: { ...game.day, voteDone: true, votedOut: null, tie: false, exAequo: [] },
+    };
+  }
+
+  // Premier partage : le deuxième vote s'ouvre, sans débat.
+  return {
+    ...game,
+    day: { ...game.day, voteDone: false, votedOut: null, tie: true, exAequo: top },
+  };
 }
 
 /**
@@ -383,7 +410,7 @@ export function resolveVote(game: Game, votes: Record<string, string>): Game {
 export function checkVictory(game: Game): Camp | 'amour' | 'egalite' | null {
   const alive = game.players.filter((p) => p.alive);
   // Plus personne en jeu : le dernier Loup et le dernier Villageois peuvent
-  // tomber la meme nuit. La partie s'arrete sur un nul, elle ne continue pas.
+  // tomber la même nuit. La partie s’arrête sur un nul, elle ne continue pas.
   if (alive.length === 0) return 'egalite';
 
   const wolves = alive.filter((p) => isWolf(p.effectiveRole));

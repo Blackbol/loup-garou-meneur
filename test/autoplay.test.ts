@@ -74,7 +74,7 @@ interface Outcome {
  */
 function verify(g: Game, where: string): string | null {
   const names = g.players.map((p) => p.name);
-  if (new Set(names).size !== names.length) return `${where} : deux joueurs portent le meme nom`;
+  if (new Set(names).size !== names.length) return `${where} : deux joueurs portent le même nom`;
 
   for (const v of g.day.nightVictims) {
     const p = g.players.find((x) => x.name === v);
@@ -82,7 +82,7 @@ function verify(g: Game, where: string): string | null {
     if (p.alive) return `${where} : la nuit presente ${v} comme mort, il joue encore`;
   }
   if (new Set(g.day.nightVictims).size !== g.day.nightVictims.length) {
-    return `${where} : la nuit cite un meme nom deux fois`;
+    return `${where} : la nuit cite un même nom deux fois`;
   }
 
   // Pas de condition de victoire ici : « plus aucun Loup en jeu » est un état
@@ -158,10 +158,15 @@ function playOne(count: number, seed: number): Outcome {
     if (hunter && alive.length > 0) game = chasseurShot(game, pick(alive, rand).name);
 
     if (rand() < 0.8 && alive.length > 0) {
-      const votes: Record<string, string> = {};
+      // Le village lève la main vers un joueur ; il ne se dénonce pas lui-même.
       const condemned = pick(alive, rand);
-      for (const voter of alive) votes[voter.name] = condemned.name;
-        game = resolveVote(game, votes);
+      game = resolveVote(game, { [condemned.name]: alive.length - 1 });
+      if (game.day.tie) {
+        // Deuxième vote sans débat, uniquement contre les ex æquo.
+        const second: Record<string, number> = {};
+        for (const name of game.day.exAequo) second[name] = 1 + Math.floor(rand() * 3);
+        game = resolveVote(game, second);
+      }
       const afterVote = verify(game, `vote ${nights}`);
       if (afterVote) return { nights, winner: null, stuck: afterVote };
     }
@@ -201,7 +206,7 @@ describe('des parties entieres jouees en autonomie', () => {
     }
   });
 
-  it('la nuit ne depasse pas les etapes du livret', () => {
+  it('la nuit ne dépasse pas les étapes du livret', () => {
     for (let count = 3; count <= 28; count += 5) {
       const game = createGame(names(count), count);
       const steps = nightSteps(game);
@@ -211,7 +216,7 @@ describe('des parties entieres jouees en autonomie', () => {
     }
   });
 
-  it('aucun role mort ne garde un pouvoir', () => {
+  it('aucun rôle mort ne garde un pouvoir', () => {
     for (let seed = 1; seed <= 25; seed++) {
       const game = createGame(names(12), seed);
       // On tue tout le monde sauf un villageois.
@@ -220,11 +225,11 @@ describe('des parties entieres jouees en autonomie', () => {
         g = { ...g, players: g.players.map((x) => (x.name === p.name ? { ...x, alive: false } : x)) };
       }
       const after = new Set(g.players.filter((p) => p.alive).map((p) => p.role));
-      // Les etapes ne citent que des roles encore en jeu.
+      // Les étapes ne citent que des roles encore en jeu.
       const BOUNDS = ['endormissement', 'reveil'];
       for (const step of nightSteps(g)) {
         if (BOUNDS.includes(step)) continue;
-        // Une etape de nuit corresponds a un role, ou a un groupe (les loups).
+        // Une etape de nuit corresponds a un rôle, ou a un groupe (les loups).
         const isWolfStep = step === 'loups-garous' || step === 'mere-des-loups';
         if (isWolfStep) continue;
         expect(after.has(step as RoleId), `etape ${step} sans role vivant`).toBe(true);

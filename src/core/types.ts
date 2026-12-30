@@ -112,6 +112,13 @@ export interface DayState {
   voteDone: boolean;
   /** Joueur éliminé par le vote. */
   votedOut: string | null;
+  /**
+   * Le village s'est partagé : un deuxième vote a lieu, sans débat, uniquement
+   * contre les ex æquo. Livret, page 18.
+   */
+  tie: boolean;
+  /** Les joueurs à égalité, candidats du deuxième vote. */
+  exAequo: string[];
 }
 
 export interface Game {

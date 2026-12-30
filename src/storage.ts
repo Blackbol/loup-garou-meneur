@@ -36,8 +36,8 @@ export function saveGame(game: Game): void {
 /**
  * Une charge utile relue depuis le téléphone peut avoir été éditee à la main,
  * tronquee par le quota, ou produite par une version precedente. On ne rend la
- * partie que si elle rejoue vraiment : un joueur sans role ferait planer
- * l'ecran au rendu suivant.
+ * partie que si elle rejoue vraiment : un joueur sans rôle ferait planer
+ * l’écran au rendu suivant.
  */
 function isPlayer(value: unknown): value is Player {
   if (typeof value !== 'object' || value === null) return false;

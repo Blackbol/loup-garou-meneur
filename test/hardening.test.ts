@@ -55,7 +55,7 @@ describe('inventaire sous tirage intensif', () => {
     }
   });
 
-  it('ne confond jamais la Puissante Mere avec un Loup-Garou simple', () => {
+  it('ne confond jamais la Puissante Mère avec un Loup-Garou simple', () => {
     for (let n = MIN_PLAYERS; n <= MAX_PLAYERS; n++) {
       const roles = dealRoles(n, n * 31);
       const meres = roles.filter((r) => r === 'puissante-mere-des-loups').length;
@@ -72,7 +72,7 @@ describe('entrees hostiles sur le nombre de joueurs', () => {
     },
   );
 
-  it('refuse aussi les valeurs illisibles venues dune saisie', () => {
+  it('refuse aussi les valeurs illisibles venues d’une saisie', () => {
     for (const raw of ['2', '29', '', 'abc', '1.5', '1e3']) {
       const n = Number(raw);
       expect(() => dealRoles(Number.isFinite(n) ? n : NaN, 1)).toThrow();
@@ -97,7 +97,7 @@ describe('repartitions imposées impossibles', () => {
     expect(() => dealRoles(6, 1, roles)).toThrow(/matériel|5 Loups/i);
   });
 
-  it('refuse deux Puissantes Meres des Loups', () => {
+  it('refuse deux Puissantes Mères des Loups', () => {
     const roles: RoleId[] = [
       'loup-garou', 'puissante-mere-des-loups', 'puissante-mere-des-loups',
       'simple-villageois', 'simple-villageois', 'simple-villageois',
@@ -136,7 +136,7 @@ function playNight(game: Game, seed: number): Game {
 }
 
 describe('parties conduites jusqu au bout', () => {
-  it('ne casse jamais sur une partie complete jouee au hasard', () => {
+  it('ne casse jamais sur une partie complète jouée au hasard', () => {
     for (let n = 5; n <= 20; n += 3) {
       for (let seed = 0; seed < 12; seed++) {
         let game: Game = createGame(names(n), seed);
@@ -147,12 +147,19 @@ describe('parties conduites jusqu au bout', () => {
           if (game.winner) break;
 
           const alive = game.players.filter((p) => p.alive);
-          const votes: Record<string, string> = {};
+          const counts: Record<string, number> = {};
           for (let i = 0; i < alive.length; i++) {
             const target = alive[(i * 7 + seed) % alive.length]!;
-            votes[alive[i]!.name] = target.name;
+            if (target.name === alive[i]!.name) continue;
+            counts[target.name] = (counts[target.name] ?? 0) + 1;
           }
-          game = resolveVote(game, votes);
+          game = resolveVote(game, counts);
+          if (game.day.tie) {
+            // Deuxième vote sans débat, uniquement contre les ex æquo.
+            const second: Record<string, number> = {};
+            for (const name of game.day.exAequo) second[name] = (seed % 2) + 1;
+            game = resolveVote(game, second);
+          }
           const winner = checkVictory(game);
           if (winner) game = { ...game, winner };
         }

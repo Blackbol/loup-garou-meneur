@@ -19,7 +19,7 @@ const UNIQUE = new Set<RoleId>([
 ]);
 
 describe('bornes du jeu', () => {
-  it('accepte de 3 joueurs jusquau nombre de blasons de lÉdition Spéciale 25 ans', () => {
+  it('accepte de 3 joueurs jusqu’au nombre de blasons de l’Édition Spéciale 25 ans', () => {
     expect(MIN_PLAYERS).toBe(3);
     expect(MAX_PLAYERS).toBe(28);
   });
@@ -34,7 +34,7 @@ describe('bornes du jeu', () => {
   });
 });
 
-describe('inventaire de lÉdition Spéciale 25 ans', () => {
+describe('inventaire de l’Édition Spéciale 25 ans', () => {
   it('ne distribue jamais plus de 5 Loups-Garou, 8 Simples ni 1 Puissante Mère', () => {
     for (let n = MIN_PLAYERS; n <= MAX_PLAYERS; n++) {
       const roles = dealRoles(n, n);
@@ -159,7 +159,7 @@ describe('répartition des rôles', () => {
     }
   });
 
-  it('remplit toujours la table jusquau nombre de joueurs', () => {
+  it('remplit toujours la table jusqu’au nombre de joueurs', () => {
     for (let n = MIN_PLAYERS; n <= MAX_PLAYERS; n++) {
       expect(dealRoles(n, 11)).toHaveLength(n);
     }
@@ -186,7 +186,7 @@ describe('répartition des rôles', () => {
   });
 });
 describe('stock pour une saisie manuelle des roles', () => {
-  it('propose chaque blason une seule fois au debut', () => {
+  it('propose chaque blason une seule fois au début', () => {
     const ids = stock([]).map((s) => s.id);
     expect(ids).toContain('loup-garou');
     expect(ids).toContain('voyante');
@@ -199,18 +199,18 @@ describe('stock pour une saisie manuelle des roles', () => {
     expect(start.find((s) => s.id === 'simple-villageois')!.left).toBe(MAX_SIMPLES);
   });
 
-  it('fait disparaitre un personnage unique des que alguien est pris', () => {
+  it('fait disparaître un personnage unique dès que quelqu’un est pris', () => {
     const after = stock(['voyante']);
     expect(after.some((s) => s.id === 'voyante')).toBe(false);
     expect(after.some((s) => s.id === 'sorciere')).toBe(true);
   });
 
-  it('refuse un sixieme Loup-Garou', () => {
+  it('refuse un sixième Loup-Garou', () => {
     const five = stock(['loup-garou', 'loup-garou', 'loup-garou', 'loup-garou', 'loup-garou']);
     expect(five.find((s) => s.id === 'loup-garou')).toBeUndefined();
   });
 
-  it('refuse deux Puissantes Meres', () => {
+  it('refuse deux Puissantes Mères', () => {
     expect(stock(['puissante-mere-des-loups']).some((s) => s.id === 'puissante-mere-des-loups')).toBe(false);
   });
 
@@ -221,8 +221,8 @@ describe('stock pour une saisie manuelle des roles', () => {
 });
 
 describe('une table impossible est refusee avant de lancer la nuit', () => {
-  it('dit pourquoi quand aucun Loup-Garou n a ete pose', () => {
-    // Six personnages uniques, aucun Loup : la partie ne peut pas demarrer.
+  it('dit pourquoi quand aucun Loup-Garou n’a été posé', () => {
+    // Six personnages uniques, aucun Loup : la partie ne peut pas démarrer.
     const problem = tableProblem(
       ['comedien', 'singe-savant', 'servante-devouee', 'bouc-emissaire', 'cupidon', 'puissante-mere-des-loups'],
       6,
@@ -246,7 +246,7 @@ describe('une table impossible est refusee avant de lancer la nuit', () => {
   });
 
   it('attend un Loup-Garou tant qu il reste des places a remplir', () => {
-    // On a deja pose deux personnages pour quatre places : un Loup doit
+    // On a déjà posé deux personnages pour quatre places : un Loup doit
     // rester possible.
     const problem = tableProblem(['voyante', 'cupidon'], 4);
     expect(problem).toBeNull();

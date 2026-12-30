@@ -124,7 +124,7 @@ puis passe a la suite.
 
 - `src/core/sequence.ts` decrit la nuit et ses délais (3 s apres une annonce,
   5 s apres une action).
-- Les joueurs rentrent leur rôle a la main, avec le stock de la boîte qui se
+- Les joueurs rentrent leur rôle à la main, avec le stock de la boîte qui se
   decremente (`stock` dans `src/core/deal.ts`).
 - Fenetres de confirmation avant chaque action.
 - `src/core/auto.ts` et son mode « meneur » sont supprimes.
@@ -154,19 +154,19 @@ Deux defauts reels corriges cote interface :
 
 1. **Les commandes restaient actives apres l'action.** Un second appui
    rappelait `schedule(AFTER_ACTION_MS)`, qui efface le minuteur precedent et
-   en pose un nouveau : l'etape ne démarrait jamais. Cupidon etait bloque.
+   en pose un nouveau : l'etape ne démarrait jamais. Cupidon était bloque.
    Le champ `locked` de `renderNuit` gele les commandes sans masquer le
-   resultat deja affiche.
-2. **Les amoureux deja choisis n'etaient pas marques.** La grille passait
+   résultat déjà affiche.
+2. **Les amoureux déjà choisis n'étaient pas marques.** La grille passait
    aucun `selected`, donc le joueur ne travait pas sa selection et un test
-   automatique reprenait toujours le meme joueur.
+   automatique reprenait toujours le même joueur.
 
 Les sauvegardes anciennes sont normalisees a la lecture : `normalize()` de
 `src/storage.ts` complete `centerBlasons` quand il manque.
 
-Un test d'integration relit les repliques a l'ecran et verifie qu'elles
+Un test d'integration relit les repliques à l’écran et verifie qu'elles
 passent dans l'ordre du livret. Une etape peut manquer quand son pouvoir est
-deja pris : le Comedien peut incarner le blason du Singe Savant, qui ne se
+déjà pris : le Comedien peut incarner le blason du Singe Savant, qui ne se
 reveille donc pas. C'est la regle, pas un bug.
 
 179 tests, sept fichiers.
@@ -306,7 +306,7 @@ et côté interface.
 
 ### La table pouvait se vider sans s'arrêter
 
-Quand le dernier Loup et le dernier Villageois tombent la meme nuit, plus
+Quand le dernier Loup et le dernier Villageois tombent la même nuit, plus
 personne ne joue. `checkVictory` renvoyait `null`, la partie continuait sans
 joueur. Elle déclare un match nul, `'egalite'`, avec sa ligne de fin.
 

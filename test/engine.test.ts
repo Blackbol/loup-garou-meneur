@@ -205,16 +205,41 @@ describe('résolution de la nuit', () => {
 
 describe('vote du village', () => {
   it('élimine le joueur qui recueille la majorité', () => {
-    const g = resolveVote(game(), { A: 'E', B: 'E', C: 'E', D: 'E', F: 'E', G: 'E', H: 'E' });
+    const g = resolveVote(game(), { E: 7 });
     expect(g.players.find((p) => p.name === 'E')!.alive).toBe(false);
     expect(g.day.votedOut).toBe('E');
   });
 
-  it('ne retire personne en cas d’égalité sans Bouc Émissaire', () => {
-    const g = resolveVote(game(), { A: 'E', B: 'E', C: 'F', D: 'F', E: 'E', F: 'F', G: 'A', H: 'A' });
-    // Le village partagé ne condamne personne : le compteur ne note aucun nom.
-    expect(g.day.votedOut).toBeNull();
+  // Le livret, page 18 : « En cas d'égalité, un deuxième vote a lieu sans
+  // débat, uniquement contre les ex æquo. S'il y a une nouvelle égalité,
+  // aucun des joueurs n'est éliminé. » Le vote désigne toujours un joueur :
+  // il n'existe pas de vote pour « personne ».
+  // Quatre doigts pointent E, quatre pointent F : le village est partagé.
+  const SPLIT: Record<string, number> = { E: 4, F: 4 };
+
+  it('un village partagé ouvre un second vote, sans débat', () => {
+    const g = resolveVote(game(), SPLIT);
+    expect(g.day.tie).toBe(true);
+    expect(g.day.exAequo.slice().sort()).toEqual(['E', 'F']);
+    expect(g.day.voteDone).toBe(false);
+    // Personne n'est encore condamné : le deuxième vote décide.
     expect(g.players.every((p) => p.alive)).toBe(true);
+  });
+
+  it('le second vote tranche et condamne', () => {
+    const g1 = resolveVote(game(), SPLIT);
+    const g2 = resolveVote(g1, { E: 5, F: 2 });
+    expect(g2.day.votedOut).toBe('E');
+    expect(g2.players.find((p) => p.name === 'E')!.alive).toBe(false);
+    expect(g2.day.voteDone).toBe(true);
+  });
+
+  it('une nouvelle égalité ne retire personne', () => {
+    const g1 = resolveVote(game(), SPLIT);
+    const g2 = resolveVote(g1, { E: 3, F: 3 });
+    expect(g2.day.votedOut).toBeNull();
+    expect(g2.day.voteDone).toBe(true);
+    expect(g2.players.every((p) => p.alive)).toBe(true);
   });
 
   it('élimine le Bouc Émissaire à la place d’un deuxième vote', () => {
@@ -223,7 +248,7 @@ describe('vote du village', () => {
       'bouc-emissaire', 'voyante', 'sorciere', 'chasseur', 'simple-villageois',
     ];
     const g = game(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], forced);
-    const g2 = resolveVote(g, { A: 'E', B: 'E', C: 'F', D: 'F', E: 'E', F: 'F', G: 'A', H: 'A' });
+    const g2 = resolveVote(g, { E: 4, F: 4 });
     // D est le Bouc Émissaire : il se sacrifie quand le village est partagé.
     expect(g2.day.votedOut).toBe('D');
     expect(g2.players.find((p) => p.name === 'D')!.alive).toBe(false);
@@ -235,7 +260,7 @@ describe('vote du village', () => {
       'idiot-du-village', 'voyante', 'sorciere', 'chasseur', 'simple-villageois',
     ];
     const g = game(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], forced);
-    const g2 = resolveVote(g, { A: 'D', B: 'D', C: 'D', D: 'D', E: 'D', F: 'D', G: 'D', H: 'D' });
+    const g2 = resolveVote(g, { D: 7 });
     expect(g2.players.find((p) => p.name === 'D')!.alive).toBe(true);
     expect(g2.players.find((p) => p.name === 'D')!.cannotVote).toBe(true);
   });
@@ -246,13 +271,13 @@ describe('vote du village', () => {
       'idiot-du-village', 'voyante', 'sorciere', 'chasseur', 'simple-villageois',
     ];
     const g = game(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], forced);
-    const g1 = resolveVote(g, { A: 'D', B: 'D', C: 'D', D: 'D', E: 'D', F: 'D', G: 'D', H: 'D' });
-    const g2 = resolveVote(g1, { A: 'D', B: 'D', C: 'D', E: 'D', F: 'D', G: 'D', H: 'D' });
+    const g1 = resolveVote(g, { D: 7 });
+    const g2 = resolveVote(g1, { D: 7 });
     expect(g2.players.find((p) => p.name === 'D')!.alive).toBe(false);
   });
 
   it('laisse le Chasseur emporter un joueur avec lui', () => {
-    const g = chasseurShot(resolveVote(game(), { A: 'G', B: 'G', C: 'G', D: 'G', E: 'G', F: 'G', H: 'G' }), 'A');
+    const g = chasseurShot(resolveVote(game(), { G: 7 }), 'A');
     expect(g.players.find((p) => p.name === 'G')!.alive).toBe(false);
     expect(g.players.find((p) => p.name === 'A')!.alive).toBe(false);
   });
@@ -465,10 +490,10 @@ describe('la nuit ne dit rien de faux', () => {
     return createGame(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], 1, WITCH);
   }
 
-  it('ne cite pas deux fois la meme victime', () => {
+  it('ne cite pas deux fois la même victime', () => {
     let g = withWitch();
     g = setWolfTarget(g, 'A');
-    // La Sorcière empoisonne la meme personne que les Loups : une seule mort.
+    // La Sorcière empoisonne la même personne que les Loups : une seule mort.
     g = witchPoison(g, 'A');
     const day = resolveNight(g);
     expect(day.day.nightVictims).toEqual(['A']);
@@ -499,7 +524,7 @@ describe('la nuit ne dit rien de faux', () => {
 describe('la table peut se vider sans boucler', () => {
   it('declare un match nul quand plus personne ne joue', () => {
     let g = createGame(['A', 'B', 'C'], 1, ['loup-garou', 'simple-villageois', 'simple-villageois']);
-    // Le dernier Loup et le dernier Villageois tombent la meme nuit : plus
+    // Le dernier Loup et le dernier Villageois tombent la même nuit : plus
     // personne en jeu. La partie doit s'arreter, pas continuer sans joueur.
     for (const p of g.players) g = killPlayer(g, p.name);
     expect(checkVictory(g)).toBe('egalite');
@@ -535,10 +560,10 @@ describe('la marionnette ne prend que le coup des Loups', () => {
     return createGame(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], 1, PUPPET);
   }
 
-  it('le vote du village le tue des la premiere designation', () => {
+  it('le vote du village le tue des la premiere désignation', () => {
     let g = withPuppet();
     // D est le Marionnettiste dans PUPPET.
-    g = resolveVote(g, { A: 'D', B: 'D', C: 'D', E: 'D', F: 'D', G: 'D', H: 'D' });
+    g = resolveVote(g, { D: 7 });
     const puppet = g.players.find((p) => p.name === 'D')!;
     // Au livret : « s'il est désigné pendant le vote du village ... il est
     // définitivement éliminé ». La marionnette ne le protege pas au vote.
@@ -566,20 +591,20 @@ describe('la marionnette ne prend que le coup des Loups', () => {
 });
 
 describe('l Idiot du Village tombé deux fois au vote est éliminé', () => {
-  it('la seconde designation le tue', () => {
+  it('la seconde désignation le tue', () => {
     const IDIOT: RoleId[] = [
       'loup-garou', 'loup-garou', 'loup-garou',
       'idiot-du-village', 'voyante', 'cupidon', 'chasseur', 'simple-villageois',
     ];
     let g = createGame(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], 1, IDIOT);
-    const everyone = (target: string) =>
-      Object.fromEntries(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((n) => [n, target]));
+    // Sept doigts pointent D : il ne se dénonce pas lui-même.
+    const SEVEN: Record<string, number> = { D: 7 };
 
     // D est l'Idiot du Village dans IDIOT.
-    g = resolveVote(g, everyone('D'));
+    g = resolveVote(g, SEVEN);
     expect(g.players.find((p) => p.name === 'D')!.alive).toBe(true); // gracié
     g = startNextNight(g);
-    g = resolveVote(g, everyone('D'));
+    g = resolveVote(g, SEVEN);
     expect(g.players.find((p) => p.name === 'D')!.alive).toBe(false);
   });
 });

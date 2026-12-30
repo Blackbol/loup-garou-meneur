@@ -6,7 +6,7 @@ import { nightSteps, activeRole, type NightStep } from './engine';
  *
  * Le compteur est maître du jeu : il annonce chaque réveil dans l'ordre du
  * livret, montre aux joueurs vivant sur le téléphone ce qu'ils doivent voir,
- * attends le délai voulu, puis enchainne sur l'étape suivante. Les joueurs ne
+ * attends le délai voulu, puis enchaîne sur l'étape suivante. Les joueurs ne
  * font que deux choses pendant la nuit : taper sur une carte, et voter le jour.
  */
 

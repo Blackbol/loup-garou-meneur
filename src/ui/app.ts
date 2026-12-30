@@ -19,15 +19,20 @@ import {
 } from '../core/engine';
 import { LOUP_GAROU_ID, isWolf, hasPower } from '../core/roles';
 import { bedLine, nightBeats, SLEEP_MS, AFTER_ACTION_MS, type Beat } from '../core/sequence';
-import { dayAnnouncements, victoryAnnouncement } from '../core/narration';
+import {
+  dayAnnouncements,
+  victoryAnnouncement,
+  voteAnnouncement,
+  VOTE_SIGNAL,
+} from '../core/narration';
 import { createSpeech, speakLines, type Speech } from '../speech';
 import { saveGame, loadGame, clearGame } from '../storage';
 
 /**
- * Le compteur est maître du jeu. Il déroule les étapes une a une, attend le
- * délai voulu, puis enchainne. Les joueurs ne font que deux choses : rentrer
- * leur rôle à la main au debut, puis taper sur une carte pendant la nuit et
- * voter le jour.
+ * Le compteur est maître du jeu. Il déroule les étapes une à une, attend le
+ * délai voulu, puis enchaîne. Les joueurs ne font que deux choses : rentrer
+ * leur rôle à la main au début, puis taper sur une carte pendant la nuit et
+ * compter les doigts au vote.
  */
 
 type Screen = 'accueil' | 'noms' | 'role' | 'nuit' | 'jour' | 'fin';
@@ -63,14 +68,12 @@ interface State {
   timer: ReturnType<typeof setTimeout> | null;
   /** Clé de la dernière annonce prononcée : une même étape n'est pas redite. */
   spoken: string;
-  /** Ce qui empeche la table de demarrer, dit sur l'écran des blasons. */
+  /** Ce qui empêche la table de démarrer, dit sur l'écran des blasons. */
   tableError: string | null;
   /** Rôle touché sur l'écran de distribution, avant confirmation. */
   rolePick: RoleId | null;
-  /** Condamne désigné à main levée ; vide quand le village ne condamne pas. */
-  condemned: string;
-  /** Un choix a-t-il déjà été enregistré ? Sinon « Personne » n'est pas marqué. */
-  condemnedSet: boolean;
+  /** Doigts pointés sur chaque candidat, au vote du village. */
+  ballot: Record<string, number>;
 }
 
 const state: State = {
@@ -93,13 +96,12 @@ const state: State = {
   spoken: '',
   rolePick: null,
   tableError: null,
-  condemned: '',
-  condemnedSet: false,
+  ballot: {},
 };
 
 /**
  * Lecture stricte du nombre de joueurs : pas d'exposant, pas de virgule, pas de
- * décimal. Une valeur illisible renvoie null plutot qu'un NaN silencieux.
+ * décimal. Une valeur illisible renvoie null plutôt qu'un NaN silencieux.
  */
 export function parsePlayerCount(raw: string): number | null {
   const trimmed = raw.trim();
@@ -143,10 +145,11 @@ function announce(lines: string[]) {
 /**
  * Dit la ligne une seule fois. Un simple re-rendu (une tape, un retour de
  * confirmation) ne relance pas la voix : le compteur ne redit pas la même
- * replique a chaque geste du joueur.
+ * réplique a chaque geste du joueur.
  */
 function sayOnce(key: string, lines: string[]) {
-  state.message = lines.join(' ');
+  // Rien n'est écrit quand la réplique est déjà passée : un simple re-rendu ne
+  // doit pas effacer l'annonce qui vient d'arriver, comme la fin du vote.
   if (state.spoken === key) return;
   state.spoken = key;
   announce(lines);
@@ -348,8 +351,8 @@ function renderRole(): HTMLElement {
     render();
   }, 'primary'));
 
-  // Une table impossible ne peut pas demarrer : on dit pourquoi, en toutes
-  // lettres, plutot que de laisser l'ecran sans explication.
+  // Une table impossible ne peut pas démarrer : on dit pourquoi, en toutes
+  // lettres, plutôt que de laisser l’écran sans explication.
   if (state.tableError) {
     body.append(el('p', 'form-error', state.tableError));
   }
@@ -366,8 +369,8 @@ function renderRole(): HTMLElement {
         render();
         ask(`Confirmer : ${name} est ${role2.name} ?`, () => {
           const next = [...state.claimed, entry.id];
-          // Une table impossible ne peut pas demarrer : on dit pourquoi, plutot
-          // que de laisser l'ecran fige sur le dernier blason pose.
+          // Une table impossible ne peut pas démarrer : on dit pourquoi, plutôt
+          // que de laisser l’écran figé sur le dernier blason posé.
           const problem = tableProblem(next, state.names.length);
           if (problem) {
             state.tableError = problem;
@@ -687,33 +690,46 @@ function renderJour(): HTMLElement {
     body.append(el('p', 'note', `${dead.name} était ${ROLE_BY_ID[dead.role].name}.`));
   }
 
-  // Le vote se règle à main levée : le village lève la main, le compteur note
-  // le résultat. Personne ne vote sur le téléphone, un par un.
+  // Le vote se règle à main levée : chaque joueur pointe du doigt celui qu'il
+  // souhaite éliminer. Le meneur voit les doigts, le compteur les compte. Il n'y
+  // a pas de vote pour « personne » : au livret, un village partagé fait un
+  // deuxième vote, pas un abstention.
   const alive = game.players.filter((p) => p.alive);
-  body.append(el('p', 'note', 'Qui le village a-t-il condamné ?'));
+  const second = game.day.tie;
+  const candidates = second ? game.day.exAequo : alive.map((p) => p.name);
+
+  sayOnce('vote-signal', [VOTE_SIGNAL]);
+  body.append(el('p', 'note', second
+    ? `Le village s'est partagé entre ${game.day.exAequo.join(' et ')}.`
+    : 'Comptez les doigts pointés, un appui par doigt.'));
+
   const pick = el('div', 'vote-pick');
-  for (const p of alive) {
-    pick.append(button(p.name, () => {
-      ask(`Confirmer : ${p.name} est condamné ?`, () => {
-        state.condemned = p.name;
-        state.condemnedSet = true;
+  for (const name of candidates) {
+    const n = state.ballot[name] ?? 0;
+    pick.append(button(n ? `${name} : ${n}` : name, () => {
+      state.ballot[name] = n + 1;
+      render();
+    }, 'ghost'));
+  }
+  if (Object.keys(state.ballot).length > 0) {
+    pick.append(button('Effacer les voix', () => {
+      ask('Confirmer : effacer le compte ?', () => {
+        state.ballot = {};
         render();
       });
-    }, state.condemned === p.name && state.condemnedSet ? 'primary' : 'ghost'));
+    }, 'ghost'));
   }
-  pick.append(button('Personne', () => {
-    ask('Confirmer : le village ne condamne personne ?', () => {
-      state.condemned = '';
-      state.condemnedSet = true;
-      render();
-    });
-  }, state.condemnedSet && state.condemned === '' ? 'primary' : 'ghost'));
   body.append(pick);
+
+  const counted = Object.entries(state.ballot).filter(([, n]) => n > 0);
+  const max = counted.reduce((m, [, n]) => Math.max(m, n), 0);
+  const leaders = counted.filter(([, n]) => n === max).map(([name]) => name);
+  const leader = leaders.length === 1 ? leaders[0]! : null;
 
   // La Servante Dévouée dévoile son blason quand le village élimine un joueur,
   // avant que son rôle ne soit révélé : elle endosse le blason pris.
   const servant = game.players.find((p) => p.alive && p.role === 'servante-devouee');
-  const target = state.condemnedSet ? game.players.find((p) => p.name === state.condemned) : undefined;
+  const target = leader ? game.players.find((p) => p.name === leader) : undefined;
   // Un Loup-Garou n'a pas de pouvoir au sens du jeu, mais son blason se prend :
   // au livret, la Servante peut devenir Louve et le meneur est prévenu.
   const takesBlason = target && (hasPower(target.role) || target.role === LOUP_GAROU_ID);
@@ -729,31 +745,27 @@ function renderJour(): HTMLElement {
     }, 'ghost'));
   }
 
-  body.append(el('p', 'note', state.condemnedSet
-    ? (state.condemned ? `Le village condamne ${state.condemned}.` : 'Le village ne condamne personne.')
-    : 'Tapez un nom, ou « Personne ».'));
+  body.append(el('p', 'note', counted.length === 0
+    ? 'Aucun doigt compté pour l’instant.'
+    : (leader
+      ? `${leader} a recueilli ${state.ballot[leader] ?? 0} doigt${(state.ballot[leader] ?? 0) > 1 ? 's' : ''}.`
+      : 'Le compte est partagé.')));
 
   const acts = el('div', 'actions');
   acts.append(
     button('Dépouiller', () => {
       ask('Confirmer le vote ?', () => {
-        // Le village a levé la main : tout le monde vote pour le condamné, ou
-        // personne ne vote, et nul n'est éliminé.
-        const alive = state.game!.players.filter((p) => p.alive);
-        const votes: Record<string, string> = {};
-        if (state.condemned) {
-          for (const voter of alive) votes[voter.name] = state.condemned;
-        }
         const before = state.game!;
-        state.game = resolveVote(before, votes);
-        // Le Bouc se sacrifie quand le village ne condamne personne : son
-        // pouvoir ne se voit pas tout seul.
-        const goat = before.players.find(
-          (p) => p.role === 'bouc-emissaire' && p.alive
-            && !state.game!.players.some((q) => q.name === p.name && q.alive),
-        );
-        if (goat) {
-          announce([`${goat.name} était le Bouc Émissaire : le village était partagé, et le Bouc se sacrifie.`]);
+        state.game = resolveVote(before, state.ballot);
+        state.ballot = {};
+        // La fin du vote se dit ici : le condamné, le partage, ou le Bouc qui
+        // se sacrifie. La réplique vit dans la narration, pas dans l'écran.
+        announce(voteAnnouncement(state.game));
+        persist();
+        // Un partage ouvre un deuxième vote : la journée continue, la nuit n'arrive pas.
+        if (state.game.day.tie) {
+          render();
+          return;
         }
         const winner = checkVictory(state.game);
         if (winner) {
@@ -768,8 +780,7 @@ function renderJour(): HTMLElement {
           startNight();
         }
         state.vote = {};
-        state.condemned = '';
-        state.condemnedSet = false;
+        state.ballot = {};
         persist();
         render();
       });

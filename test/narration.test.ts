@@ -1,7 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import type { Game, RoleId } from '../src/core/types';
 import { createGame, resolveNight, setWolfTarget } from '../src/core/engine';
-import { nightAnnouncements, dayAnnouncements, victoryAnnouncement } from '../src/core/narration';
+import {
+  nightAnnouncements,
+  dayAnnouncements,
+  victoryAnnouncement,
+  voteAnnouncement,
+  VOTE_SIGNAL,
+} from '../src/core/narration';
 
 const FORCED: RoleId[] = [
   'loup-garou', 'loup-garou', 'loup-garou',
@@ -81,14 +87,14 @@ describe('annonces du jour', () => {
     expect(dayAnnouncements(game).join(' ')).toMatch(/ours/i);
   });
 
-  it('nenoie pas le matin du village', () => {
+  it('ne redit pas le matin du village', () => {
     const game = resolveNight(setWolfTarget(g(), 'E'));
     const text = dayAnnouncements(game).join(' ');
-    // Le vote se voit a l'ecran : la replique n'a pas a le dire. Trois phrases
+    // Le vote se voit a l’écran : la réplique n'a pas a le dire. Trois phrases
     // de plus alourdissaient chaque matin sans rien apprendre au meneur.
     expect(text).not.toMatch(/pointe le doigt/i);
     expect(text).not.toMatch(/défendre son point de vue/i);
-    // Avant : environ 350 caracteres. Apres : moins de 200, et la marge laisse
+    // Avant : environ 350 caractères. Apres : moins de 200, et la marge laisse
     // la place a deux victimes sans casser le garde.
     expect(text.length).toBeLessThan(260);
   });
@@ -113,5 +119,49 @@ describe('annonce de victoire', () => {
   it('proclame la victoire des amoureux', () => {
     const text = victoryAnnouncement('amour').join(' ');
     expect(text).toMatch(/amoureux/i);
+  });
+});
+describe('la fin du vote', () => {
+  const VOTED: RoleId[] = [
+    'loup-garou', 'loup-garou', 'loup-garou',
+    'voyante', 'sorciere', 'chasseur', 'simple-villageois', 'simple-villageois',
+  ];
+
+  function withDay(day: Partial<Game['day']>): Game {
+    const base = createGame(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], 1, VOTED);
+    return { ...base, day: { ...base.day, ...day } };
+  }
+
+  it('dit qui le village a éliminé, et ce qu’il ne peut plus faire', () => {
+    const text = voteAnnouncement(withDay({ votedOut: 'E' })).join(' ');
+    expect(text).toMatch(/E est éliminé par le village/);
+    expect(text).toMatch(/révèle son blason/);
+    expect(text).toMatch(/ne peut plus communiquer/);
+  });
+
+  it('dit le partage et le deuxième vote, sans débat', () => {
+    const text = voteAnnouncement(withDay({ tie: true, exAequo: ['E', 'F'] })).join(' ');
+    expect(text).toMatch(/s'est partagé entre E et F/);
+    expect(text).toMatch(/Un deuxième vote a lieu, sans débat/);
+  });
+
+  it('dit qu’aucun joueur n’est éliminé après un second partage', () => {
+    const text = voteAnnouncement(withDay({ votedOut: null, tie: false })).join(' ');
+    expect(text).toMatch(/aucun des joueurs n'est éliminé/);
+  });
+
+  it('nomme le Bouc Émissaire quand le village était partagé', () => {
+    const goat: RoleId[] = [
+      'loup-garou', 'loup-garou', 'loup-garou',
+      'bouc-emissaire', 'voyante', 'sorciere', 'chasseur', 'simple-villageois',
+    ];
+    const game = createGame(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], 1, goat);
+    const text = voteAnnouncement({ ...game, day: { ...game.day, votedOut: 'D' } }).join(' ');
+    expect(text).toMatch(/D était le Bouc Émissaire/);
+    expect(text).toMatch(/se sacrifie/);
+  });
+
+  it('ouvre le vote par le signal du livret', () => {
+    expect(VOTE_SIGNAL).toMatch(/pointe le doigt vers le joueur qu'il souhaite éliminer/);
   });
 });
