@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { nightBeats, SLEEP_MS, AFTER_ACTION_MS, type Beat } from '../src/core/sequence';
+import { bedLine, nightBeats, SLEEP_MS, AFTER_ACTION_MS, type Beat } from '../src/core/sequence';
 import { createGame } from '../src/core/engine';
 import type { Game, RoleId } from '../src/core/types';
 
@@ -217,5 +217,19 @@ describe('les répliques reprennent le livret', () => {
   it('fait montrer son signe au Juge Bègue', () => {
     const beats = nightBeats(forced(14, RICH));
     expect(beats.find((b) => b.step === 'juge-beugle')!.say).toContain('signe');
+  });
+});
+
+describe('chaque rôle se rendort', () => {
+  it('donne une ligne de coucher pour chaque étape', () => {
+    expect(bedLine('voyante')).toContain('La Voyante se rendort');
+    expect(bedLine('loups-garous')).toContain('Les Loups-Garous se rendort');
+    expect(bedLine('colosse')).toContain('Le Colosse se rendort');
+    expect(bedLine('sorciere')).toContain('La Sorcière se rendort');
+  });
+
+  it('ne donne pas de ligne de coucher au village', () => {
+    expect(bedLine('endormissement')).toBe('');
+    expect(bedLine('reveil')).toBe('');
   });
 });

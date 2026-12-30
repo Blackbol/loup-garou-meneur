@@ -82,6 +82,32 @@ const SAY_OF: Record<NightStep, string> = {
   'colosse-reprised': 'Le Colosse a été attaqué. Sa riposte est fatale : il pointe un Loup-Garou.',
 };
 
+/**
+ * La ligne dite quand le personnage se rendort. Chaque rôle couché avant que
+ * le suivant ne se réveille, comme le veut le livret. Le village, lui, ne se
+ * rend pas : il n'a jamais été réveillée.
+ */
+const BED_OF: Record<Beat['step'], string> = {
+  endormissement: '',
+  cupidon: 'Cupidon se rendort.',
+  colosse: 'Le Colosse se rendort.',
+  'montreur-d-ours': 'Le Montreur d’Ours se rendort.',
+  'juge-beugle': 'Le Juge Bègue se rendort.',
+  comedien: 'Le Comédien se rendort.',
+  'singe-savant': 'Le Singe Savant se rendort.',
+  voyante: 'La Voyante se rendort.',
+  'loups-garous': 'Les Loups-Garous se rendort.',
+  'mere-des-loups': 'La Puissante Mère des Loups se rendort.',
+  sorciere: 'La Sorcière se rendort.',
+  'petite-fille': 'La Petite Fille se rendort.',
+  'colosse-reprised': 'Le Colosse se rendort.',
+  reveil: '',
+};
+
+/** La réplique de coucher d'une étape, vide si le village ne se rend pas. */
+export function bedLine(step: Beat['step']): string {
+  return BED_OF[step];
+}
 
 /**
  * Construit la nuit : endormissement, puis chaque réveil dans l’ordre du livret,

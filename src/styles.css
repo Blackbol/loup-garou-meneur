@@ -276,6 +276,37 @@ body {
 
 /* ------------------------------------------------------ blasons & rôles */
 
+/* La carte d'un rôle : blason au-dessus, nom et pouvoir dessous. Elle sert a
+   la distribution, au réveil d’un rôle pendant la nuit, et au jour pour les
+   morts. */
+.role-card {
+  margin: 0.85rem 0 0.35rem;
+  display: grid;
+  justify-items: center;
+  gap: 0.45rem;
+}
+
+.role-art {
+  width: 6.5rem;
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 6px 14px rgb(0 0 0 / 0.45));
+}
+
+.role-card .role-name {
+  font-size: clamp(1.15rem, 5vw, 1.5rem);
+}
+
+/* Le pouvoir du rôle, ecrit sous la carte. */
+.blurb {
+  margin: 0.15rem 0 0;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  color: var(--muted);
+  text-align: center;
+  text-wrap: pretty;
+}
+
 .role-name {
   margin: 0;
   font-size: clamp(1.75rem, 8vw, 2.5rem);
@@ -357,16 +388,17 @@ body {
 
 /* --------------------------------------------------------------- vote */
 
-.vote-row {
-  display: grid;
-  grid-template-columns: minmax(6rem, 40%) 1fr;
-  align-items: center;
-  gap: 0.6rem;
+/* Le vote se note a main levée : on tape un nom, ou « Personne ». Pas de
+   ligne par votant, plus besoin que chacun tape son vote. */
+.vote-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.6rem 0 0;
 }
 
-.vote-name {
-  font-weight: 600;
-  font-size: 0.95rem;
+.vote-pick button {
+  flex: 1 1 8rem;
   overflow-wrap: anywhere;
 }
 
@@ -464,8 +496,8 @@ body {
     padding: 0.95rem;
   }
 
-  .vote-row {
-    grid-template-columns: 1fr;
+  .vote-pick button {
+    flex-basis: 100%;
   }
 }
 
@@ -512,8 +544,3 @@ body {
   letter-spacing: -0.01em;
 }
 
-.voters {
-  display: grid;
-  gap: 0.75rem;
-  margin: 0.75rem 0 0;
-}

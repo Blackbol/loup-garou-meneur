@@ -17,7 +17,7 @@ import {
   chasseurShot,
 } from '../core/engine';
 import { isWolf } from '../core/roles';
-import { nightBeats, SLEEP_MS, AFTER_ACTION_MS, type Beat } from '../core/sequence';
+import { bedLine, nightBeats, SLEEP_MS, AFTER_ACTION_MS, type Beat } from '../core/sequence';
 import { dayAnnouncements, victoryAnnouncement } from '../core/narration';
 import { createSpeech, speakLines, type Speech } from '../speech';
 import { saveGame, loadGame, clearGame } from '../storage';
@@ -58,6 +58,14 @@ interface State {
   message: string;
   confirm: Confirm | null;
   timer: ReturnType<typeof setTimeout> | null;
+  /** Clé de la dernière annonce prononcée : une même étape n'est pas redite. */
+  spoken: string;
+  /** Rôle touché sur l'écran de distribution, avant confirmation. */
+  rolePick: RoleId | null;
+  /** Condamne désigné à main levée ; vide quand le village ne condamne pas. */
+  condemned: string;
+  /** Un choix a-t-il déjà été enregistré ? Sinon « Personne » n'est pas marqué. */
+  condemnedSet: boolean;
 }
 
 const state: State = {
@@ -77,6 +85,10 @@ const state: State = {
   message: '',
   confirm: null,
   timer: null,
+  spoken: '',
+  rolePick: null,
+  condemned: '',
+  condemnedSet: false,
 };
 
 /**
@@ -122,8 +134,38 @@ function announce(lines: string[]) {
   speakLines(speech, lines);
 }
 
+/**
+ * Dit la ligne une seule fois. Un simple re-rendu (une tape, un retour de
+ * confirmation) ne relance pas la voix : le compteur ne redit pas la même
+ * replique a chaque geste du joueur.
+ */
+function sayOnce(key: string, lines: string[]) {
+  state.message = lines.join(' ');
+  if (state.spoken === key) return;
+  state.spoken = key;
+  announce(lines);
+}
+
 function persist() {
   if (state.game) saveGame(state.game);
+}
+
+/**
+ * Carte d'un rôle : blason et nom. Le blason vient de public/roles/<id>.svg,
+ * généré par scripts/gen-roles.mjs. Déposez un fichier à la même place et il
+ * prend le relais, sans toucher au code.
+ */
+function roleCard(role: RoleId): HTMLElement {
+  const card = el('figure', 'role-card');
+  const img = document.createElement('img');
+  img.className = 'role-art';
+  img.src = `${import.meta.env.BASE_URL}roles/${role}.svg`;
+  img.alt = ROLE_BY_ID[role].name;
+  img.width = 96;
+  img.height = 120;
+  card.append(img);
+  card.append(el('figcaption', 'role-name', ROLE_BY_ID[role].name));
+  return card;
 }
 
 function header(title: string, subtitle = ''): HTMLElement {
@@ -303,6 +345,8 @@ function renderRole(): HTMLElement {
       const left = entry.left > 1 ? ` (${entry.left})` : '';
       grid.append(button(`${role.name}${left}`, () => {
         const role2 = ROLE_BY_ID[entry.id];
+        state.rolePick = entry.id;
+        render();
         ask(`Confirmer : ${name} est ${role2.name} ?`, () => {
           state.claimed.push(entry.id);
           state.roleOpen = false;
@@ -321,6 +365,13 @@ function renderRole(): HTMLElement {
     }
     body.append(el('p', 'note', 'Ce que la boîte contient encore.'));
     body.append(grid);
+
+    // La carte du rôle touché s'affiche avant la confirmation : le joueur voit
+    // le blason et le pouvoir avant de l'endosser.
+    if (state.rolePick) {
+      body.append(roleCard(state.rolePick));
+      body.append(el('p', 'blurb', ROLE_BY_ID[state.rolePick].blurb));
+    }
   }
 
   wrap.append(body);
@@ -346,7 +397,7 @@ function currentBeat(): Beat | null {
 function startNight() {
   const beat = currentBeat();
   if (!beat) return;
-  announce([beat.say]);
+  // La réplique est dite par renderNuit, une seule fois. Pas ici.
   schedule(beat.waitMs);
 }
 
@@ -363,7 +414,6 @@ function schedule(delay: number) {
       finishNight();
       return;
     }
-    announce([beat.say]);
     if (beat.action.kind === 'none') schedule(beat.waitMs);
     render();
   }, delay);
@@ -386,17 +436,16 @@ function renderNuit(): HTMLElement {
 
   wrap.append(header(`Nuit ${game.night.number}`, 'Le compteur mène la séquence'));
   const body = el('div', 'card');
-  body.append(el('p', 'announce', beat.say));
-  announce([beat.say]);
+
+  // Pendant l'attente, le personnage se rendort : l'écran ne le laisse plus
+  // éveillé quand le suivant se réveille.
+  const locked = state.beatPhase === 'attente';
+  const line = locked ? (bedLine(beat.step) || beat.say) : beat.say;
+  body.append(el('p', 'announce', line));
+  sayOnce(`${game.night.number}:${state.beatIndex}:${locked ? 'couché' : 'réveil'}`, [line]);
 
   const alive = game.players.filter((p) => p.alive);
 
-  // L'action est jouée : plus aucun bouton, sinon un second appui remettrait
-  // le minuteur à zéro et l'étape ne démarrerait jamais.
-  // Une fois l'action jouée, on fige les commandes : un second appui remettrait
-  // le minuteur à zéro et l'étape ne démarrerait jamais. Le résultat, lui, reste
-  // affiché pour que le joueur ait vu sa carte avant que le village se réveille.
-  const locked = state.beatPhase === 'attente';
   if (locked) body.append(el('p', 'note', 'Le compteur passe à l’étape suivante…'));
 
   if (beat.action.kind === 'single') {
@@ -420,7 +469,9 @@ function renderNuit(): HTMLElement {
     }, state.picked));
 
     if (state.picked && beat.action.reveal) {
-      body.append(el('p', 'role-name', ROLE_BY_ID[roleOf(game, state.picked)].name));
+      const seen = roleOf(game, state.picked);
+      body.append(roleCard(seen));
+      body.append(el('p', 'blurb', ROLE_BY_ID[seen].blurb));
     }
   }
 
@@ -585,28 +636,51 @@ function renderJour(): HTMLElement {
     }, state.picked));
   }
 
-  const alive = game.players.filter((p) => p.alive);
-  body.append(el('p', 'note', 'Chaque joueur vivant tape la personne à éliminer.'));
-  const voters = el('div', 'voters');
-  for (const voter of alive) {
-    const row = el('div', 'vote-row');
-    row.append(el('span', 'vote-name', voter.name));
-    row.append(playerGrid(alive, (name) => {
-      state.vote[voter.name] = name;
-      render();
-    }, state.vote[voter.name] ?? null));
-    voters.append(row);
+  // Les cartes des morts, avec leur blason : le village voit qui il a perdu.
+  for (const dead of game.players.filter((p) => !p.alive)) {
+    body.append(roleCard(dead.role));
+    body.append(el('p', 'note', `${dead.name} était ${ROLE_BY_ID[dead.role].name}.`));
   }
-  body.append(voters);
 
-  const count = Object.keys(state.vote).length;
-  body.append(el('p', 'note', `${count} vote${count > 1 ? 's' : ''} sur ${alive.length}.`));
+  // Le vote se règle à main levée : le village lève la main, le compteur note
+  // le résultat. Personne ne vote sur le téléphone, un par un.
+  const alive = game.players.filter((p) => p.alive);
+  body.append(el('p', 'note', 'Qui le village a-t-il condamné ?'));
+  const pick = el('div', 'vote-pick');
+  for (const p of alive) {
+    pick.append(button(p.name, () => {
+      ask(`Confirmer : ${p.name} est condamné ?`, () => {
+        state.condemned = p.name;
+        state.condemnedSet = true;
+        render();
+      });
+    }, state.condemned === p.name && state.condemnedSet ? 'primary' : 'ghost'));
+  }
+  pick.append(button('Personne', () => {
+    ask('Confirmer : le village ne condamne personne ?', () => {
+      state.condemned = '';
+      state.condemnedSet = true;
+      render();
+    });
+  }, state.condemnedSet && state.condemned === '' ? 'primary' : 'ghost'));
+  body.append(pick);
+
+  body.append(el('p', 'note', state.condemnedSet
+    ? (state.condemned ? `Le village condamne ${state.condemned}.` : 'Le village ne condamne personne.')
+    : 'Tapez un nom, ou « Personne ».'));
 
   const acts = el('div', 'actions');
   acts.append(
     button('Dépouiller', () => {
       ask('Confirmer le vote ?', () => {
-        state.game = resolveVote(state.game!, state.vote);
+        // Le village a levé la main : tout le monde vote pour le condamné, ou
+        // personne ne vote, et nul n'est éliminé.
+        const alive = state.game!.players.filter((p) => p.alive);
+        const votes: Record<string, string> = {};
+        if (state.condemned) {
+          for (const voter of alive) votes[voter.name] = state.condemned;
+        }
+        state.game = resolveVote(state.game!, votes);
         const winner = checkVictory(state.game);
         if (winner) {
           state.game = { ...state.game, winner };
@@ -620,6 +694,8 @@ function renderJour(): HTMLElement {
           startNight();
         }
         state.vote = {};
+        state.condemned = '';
+        state.condemnedSet = false;
         persist();
         render();
       });

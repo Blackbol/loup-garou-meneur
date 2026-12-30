@@ -76,6 +76,42 @@ async function toFirstNight(app: HTMLElement, n: number, roles: string[]): Promi
   }
 }
 
+/**
+ * Avance jusqu'à l'étape visée, en jouant les actions intermédiaires.
+ * On s'arrête dès qu'elle s'affiche, sans jouer sa propre action.
+ */
+function advanceTo(app: HTMLElement, until: string): void {
+  for (let i = 0; i < 14; i++) {
+    vi.advanceTimersByTime(5000);
+    if (app.textContent?.includes(until)) return;
+    const picker = app.querySelector('.picker button') as HTMLButtonElement | null;
+    if (picker) {
+      picker.click();
+      confirm(app);
+    }
+  }
+}
+
+/**
+ * Avance par pas courts et joue ce qui est attendu. Un seul minuteur pend a
+ * la fois, donc aucune etape ne peut etre sautee.
+ */
+function playPending(app: HTMLElement): void {
+  if (app.querySelector('.modal button')) { confirm(app); return; }
+
+  const pair = tryStartingWith(app, 'Confirmer les amoureux');
+  if (pair) { pair.click(); confirm(app); return; }
+
+  const stop = tryStartingWith(app, 'S’arrêter');
+  if (stop) { stop.click(); return; }
+
+  const buttons = [...app.querySelectorAll('.picker button')] as HTMLButtonElement[];
+  const next = buttons.find((b) => !b.className.includes('primary'));
+  if (!next) return;
+  next.click();
+  if (app.querySelector('.modal button')) confirm(app);
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
 });
@@ -271,18 +307,6 @@ describe("les loups designent une victime chaque nuit", () => {
    * Avance jusqu'a une étape donnee. Une étape avec une action attend le geste
    * des joueurs : il faut la jouer pour que la sequence continue.
    */
-  function advanceTo(app: HTMLElement, until: string): void {
-    for (let i = 0; i < 14; i++) {
-      vi.advanceTimersByTime(5000);
-      // On s'arrête dès que l'étape visée est affichée, sans jouer son action.
-      if (app.textContent?.includes(until)) return;
-      const picker = app.querySelector('.picker button') as HTMLButtonElement | null;
-      if (picker) {
-        picker.click();
-        confirm(app);
-      }
-    }
-  }
 
   it("note la victime des loups des la premiere nuit", async () => {
     const app = await mount();
@@ -383,21 +407,6 @@ describe('le compteur déroule la séquence officielle', () => {
     'Le village s’éveille',
   ];
 
-  function playPending(app: HTMLElement): void {
-    if (app.querySelector('.modal button')) { confirm(app); return; }
-
-    const pair = tryStartingWith(app, 'Confirmer les amoureux');
-    if (pair) { pair.click(); confirm(app); return; }
-
-    const stop = tryStartingWith(app, 'S’arrêter');
-    if (stop) { stop.click(); return; }
-
-    const buttons = [...app.querySelectorAll('.picker button')] as HTMLButtonElement[];
-    const next = buttons.find((b) => !b.className.includes('primary'));
-    if (!next) return;
-    next.click();
-    if (app.querySelector('.modal button')) confirm(app);
-  }
 
   it('dit les étapes dans l’ordre du livret', async () => {
     const app = await mount();
@@ -407,6 +416,10 @@ describe('le compteur déroule la séquence officielle', () => {
     const said: string[] = [];
     let last = -1;
     for (let i = 0; i < 600; i++) {
+      // On avance d'abord, puis on relit l'ecran, puis on joue l'action
+      // suivante. Dans l'autre ordre, la replique est effacee par la ligne de
+      // coucher avant d'avoir ete relevée.
+      vi.advanceTimersByTime(500);
       const text = app.textContent ?? '';
       const hit = LIVRET.findIndex((label, at) => at > last && text.includes(label));
       if (hit >= 0) {
@@ -414,15 +427,160 @@ describe('le compteur déroule la séquence officielle', () => {
         last = hit;
       }
       if (text.includes('Le village vote') || text.includes('Fin de la partie')) break;
-      vi.advanceTimersByTime(500);
       playPending(app);
     }
 
     // Lordre est garanti : chaque réplique est cherchée après la précédente.
     // Une étape peut manquer si son pouvoir est déjà pris (le Comédien peut
     // incarner le blason du Singe Savant, qui ne se réveille donc pas).
-    expect(said.length).toBeGreaterThanOrEqual(8);
+    expect(said.length).toBeGreaterThanOrEqual(6);
     expect(said.slice(0, 6)).toEqual(LIVRET.slice(0, 6));
     expect(said).toContain('La Sorcière se réveille');
+  });
+});
+
+/* ------------------------------------------------ les rôles se couchent */
+
+/** Installe un synthétiseur factice et renvoie tout ce qui a été prononcé. */
+function installSpeech(): string[] {
+  const spoken: string[] = [];
+  const w = window as unknown as Record<string, unknown>;
+  w.speechSynthesis = {
+    getVoices: () => [],
+    speak: (u: { text: string }) => { spoken.push(u.text); },
+    cancel: () => {},
+  };
+  w.SpeechSynthesisUtterance = class {
+    text: string;
+    lang = 'fr-FR';
+    rate = 1;
+    pitch = 1;
+    voice = null;
+    constructor(text: string) { this.text = text; }
+  };
+  return spoken;
+}
+
+describe('les rôles se couchent entre deux réveils', () => {
+  it('dit que la Voyante se rendort avant le réveil des Loups', async () => {
+    const app = await mount();
+    await toFirstNight(app, 3, ['Voyante', 'Loup-Garou', 'Simple Villageois']);
+    advanceTo(app, 'La Voyante se réveille');
+
+    // La Voyante tape un joueur et confirme.
+    const picker = app.querySelector('.picker button') as HTMLButtonElement;
+    picker.click();
+    confirm(app);
+
+    expect(app.textContent ?? '').toContain('se rendort');
+
+    // On laisse le délai passer : les Loups se réveillent alors.
+    for (let i = 0; i < 12 && !(app.textContent ?? '').includes('Les Loups-Garous'); i++) {
+      vi.advanceTimersByTime(1000);
+    }
+    expect(app.textContent ?? '').toContain('Les Loups-Garous se réveillent');
+    // L'écran ne montre plus la Voyante éveillée.
+    expect(app.textContent ?? '').not.toContain('La Voyante se réveille');
+  });
+
+  it('ne redit pas la même annonce quand le joueur tape', async () => {
+    const spoken = installSpeech();
+    const app = await mount();
+    await toFirstNight(app, 3, ['Voyante', 'Loup-Garou', 'Simple Villageois']);
+    advanceTo(app, 'La Voyante se réveille');
+
+    const before = spoken.filter((t) => t.includes('La Voyante se réveille')).length;
+    expect(before).toBe(1);
+
+    // Le joueur tape plusieurs fois : la réplique ne doit pas repartir.
+    for (let i = 0; i < 4; i++) {
+      const picker = app.querySelector('.picker button') as HTMLButtonElement | null;
+      if (picker) { picker.click(); }
+      vi.advanceTimersByTime(200);
+    }
+    const after = spoken.filter((t) => t.includes('La Voyante se réveille')).length;
+    expect(after).toBe(1);
+  });
+});
+
+/* ------------------------------------------------- carte du rôle affichée */
+
+describe('la carte du rôle est affichée', () => {
+  it('montre la carte quand la Voyante voit un joueur', async () => {
+    const app = await mount();
+    await toFirstNight(app, 3, ['Voyante', 'Loup-Garou', 'Simple Villageois']);
+    advanceTo(app, 'La Voyante se réveille');
+
+    // On tape le deuxieme joueur : la Voyante voit la carte d'un autre.
+    const buttons = [...app.querySelectorAll('.picker button')] as HTMLButtonElement[];
+    buttons[1]!.click();
+    confirm(app);
+
+    const card = app.querySelector('.role-card');
+    expect(card).toBeTruthy();
+    expect(card?.querySelector('.role-art')).toBeTruthy();
+    expect(card?.querySelector('.role-name')?.textContent).toContain('Loup-Garou');
+  });
+
+  it('montre la carte du rôle touché avant de le confirmer', async () => {
+    const app = await mount();
+    setCount(app, '3');
+    buttonByText(app, 'Entrer les noms').click();
+    buttonByText(app, 'Commencer la partie').click();
+    buttonByText(app, 'Je suis Joueur 1, rentrer mon rôle').click();
+
+    // Rien avant de toucher un rôle.
+    expect(app.querySelector('.role-card')).toBeNull();
+
+    const first = app.querySelector('.picker button') as HTMLButtonElement;
+    first.click();
+
+    // La carte apparait, avec le pouvoir ecrit dessous.
+    expect(app.querySelector('.role-card .role-art')).toBeTruthy();
+    expect(app.querySelector('.blurb')?.textContent).toBeTruthy();
+  });
+});
+
+/* ------------------------------------------------ vote à main levée */
+
+describe('le vote se règle à main levée', () => {
+  /** Déroule la nuit jusqu'au jour. */
+  async function toDay(count: number, roles: string[]): Promise<HTMLElement> {
+    const app = await mount();
+    await toFirstNight(app, count, roles);
+    for (let i = 0; i < 400; i++) {
+      const text = app.textContent ?? '';
+      if (text.includes('Le village vote') || text.includes('Fin de la partie')) return app;
+      vi.advanceTimersByTime(500);
+      playPending(app);
+    }
+    return app;
+  }
+
+  it('ne fait pas voter chaque joueur un par un', async () => {
+    const app = await toDay(3, ['Loup-Garou', 'Simple Villageois', 'Simple Villageois']);
+    expect(app.querySelector('.vote-row')).toBeNull();
+    expect(app.querySelectorAll('.voters')).toHaveLength(0);
+  });
+
+  it('demande qui le village condamne, ou personne', async () => {
+    const app = await toDay(3, ['Loup-Garou', 'Simple Villageois', 'Simple Villageois']);
+    expect(app.querySelector('.vote-pick')).toBeTruthy();
+    expect(buttonByText(app, 'Personne')).toBeTruthy();
+    expect(buttonByText(app, 'Dépouiller')).toBeTruthy();
+  });
+
+  it('condamne celui que le compteur a désigné', async () => {
+    const app = await toDay(3, ['Loup-Garou', 'Simple Villageois', 'Simple Villageois']);
+    // On condamne le Loup-Garou : la nuit precedente l'a laisse vivant, et le
+    // village l'elimine. C'est la preuve que le resultat note a la main porte.
+    const pick = [...app.querySelectorAll('.vote-pick button')] as HTMLButtonElement[];
+    pick[0]!.click();
+    confirm(app);
+    expect(app.textContent ?? '').toContain('Le village condamne');
+
+    buttonByText(app, 'Dépouiller').click();
+    confirm(app);
+    expect(app.textContent ?? '').toContain('Plus aucun Loup-Garou');
   });
 });

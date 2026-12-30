@@ -32,8 +32,10 @@ Site publié : <https://blackbol.github.io/loup-garou-meneur/>
    | Le Colosse riposte | n'apparaît que s'il a été mordu | il pointe un Loup-Garou, 5 s |
    | Le village s'éveille | l'annonce, 3 s | rien |
 
-4. **Le jour** — le compteur annonce les morts, chaque joueur vivant tape la
-   personne à éliminer, puis le vote est dépouillé.
+4. **Le jour** — le compteur annonce les morts avec leur blason. Le vote se
+   règle à main levée : le village lève la main, le compteur tape le condamné
+   (ou « Personne »), puis dépouille. Plus besoin que chaque joueur vote sur
+   son téléphone.
 5. **Fin** — victoire des Villageois, des Loups-Garous ou des Amoureux.
 
 Chaque action passe par une fenêtre de confirmation : rien ne part sans un oui
@@ -71,7 +73,7 @@ Le matériel complet de l'Édition Spéciale 25 ans tient 28 blasons :
 ```bash
 npm install
 npm run dev        # serveur de développement
-npm test           # 179 tests
+npm test           # 188 tests
 npm run build      # tsc --noEmit puis vite build
 bash scripts/deploy.sh
 ```
